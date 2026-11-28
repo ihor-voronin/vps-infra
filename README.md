@@ -20,13 +20,26 @@ projects deploy, step by step: **[docs/deploys.md](docs/deploys.md)**. The datab
 migrations, cutover, rollback):
 [dnd-sheet/docs/database.md](https://github.com/ihor-voronin/dnd-sheet/blob/main/docs/database.md).
 
-**Status (2026-11-28):** a skeleton, not applied. git-crypt is on (the owner's GPG key), and
-`secrets/` holds what moved from dnd-sheet: the SSH key, the Cloudflare and RackNerd
-credentials, and the Terraform vars and state. `terraform plan` here shows the expected
-diff: the DNS record is renamed by the `moved` block (only its comment changes) and the
-bootstrap reruns. **From now on Terraform runs only from this repository.** Applying
-dnd-sheet's `deploy/terraform` with its old copy of the state would fight this one. Nothing
-from here has been applied or deployed yet.
+**Status (2026-11-28):** live. The server runs the edge Caddy from here, and dnd-sheet
+deploys through `deploy-app.yml@v1` (move steps 1–4 of [docs/platform.md § 8](docs/platform.md#8-moving-dnd-sheet-here)
+done; PostgreSQL, backups and the data cutover are next). **Terraform runs only from this
+repository.**
+
+## Buttons
+
+Each opens the workflow's page; **Run workflow** there starts it (only from `main`).
+
+[![Deploy platform](https://img.shields.io/badge/%E2%96%B6-Deploy%20platform-2ea44f)](https://github.com/ihor-voronin/vps-infra/actions/workflows/deploy.yml)
+[![Terraform plan](https://img.shields.io/badge/%E2%96%B6-Terraform%20plan-844FBA)](https://github.com/ihor-voronin/vps-infra/actions/workflows/terraform-plan.yml)
+[![CI](https://github.com/ihor-voronin/vps-infra/actions/workflows/ci.yml/badge.svg)](https://github.com/ihor-voronin/vps-infra/actions/workflows/ci.yml)
+
+| Button | What it does |
+| --- | --- |
+| Deploy platform | `scripts/deploy_platform.py`: pick `all` or one step (`edge`, `keys`, `postgres`, `databases`, `cron`). **Dry-run is ticked by default**: untick it to apply |
+| Terraform plan | what Terraform would change in the bootstrap and DNS, in the run's summary. Nothing changes. Apply stays on the owner's machine (`python scripts/terraform.py apply`, then commit the state) |
+
+A project's own buttons (Deploy, Rollback) live in its repository and call
+`deploy-app.yml@v1` from here.
 
 ## Layout
 
