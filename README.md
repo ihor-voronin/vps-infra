@@ -27,7 +27,9 @@ repository.**
 
 ## Buttons
 
-Each opens the workflow's page; **Run workflow** there starts it (only from `main`).
+Each opens the workflow's page; **Run workflow** there starts it (only from `main`, only for
+the owner). What every button and every platform step does, how to start them from `gh`,
+and who can: **[docs/buttons.md](docs/buttons.md)**.
 
 [![Deploy platform](https://img.shields.io/badge/%E2%96%B6-Deploy%20platform-2ea44f)](https://github.com/ihor-voronin/vps-infra/actions/workflows/deploy.yml)
 [![Terraform plan](https://img.shields.io/badge/%E2%96%B6-Terraform%20plan-844FBA)](https://github.com/ihor-voronin/vps-infra/actions/workflows/terraform-plan.yml)

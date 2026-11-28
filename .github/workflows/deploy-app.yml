@@ -58,6 +58,16 @@ jobs:
       name: production
       url: ${{ inputs.url }}
     steps:
+      # Only the repository's owner may start this (docs/buttons.md, "Who can press them").
+      - name: Only the owner
+        env:
+          ACTOR: ${{ github.triggering_actor }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          if [ "$ACTOR" != "$OWNER" ]; then
+            echo "::error::Only $OWNER can run this; it was started by $ACTOR"
+            exit 1
+          fi
       - name: Check out the project
         uses: actions/checkout@v7
         with:
