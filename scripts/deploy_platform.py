@@ -24,7 +24,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from vpslib import PASSWORD, SLUG, DeployError, Server, log, read_env, read_tfvars, wait_for
+from vpslib import PASSWORD, SLUG, DeployError, Server, is_encrypted, log, read_env, read_tfvars, wait_for
 
 ROOT = Path(__file__).resolve().parents[1]
 SECRETS = ROOT / "secrets"
@@ -99,10 +99,12 @@ class Platform:
         return (self.root / relative).read_text(encoding="utf-8")
 
     def _secret(self, relative: str, placeholder: dict[str, str]) -> dict[str, str]:
-        """A secrets file; in a dry run a missing one is replaced by a placeholder (and said so)."""
+        """A secrets file; in a dry run a missing or still encrypted one is replaced by a
+        placeholder (and said so), so CI can dry-run without the git-crypt key."""
         path = self.secrets / relative
-        if self.server.dry_run and not path.is_file():
-            log(f"would read secrets/{relative} (not here: placeholder used)")
+        if self.server.dry_run and (not path.is_file() or is_encrypted(path)):
+            state = "encrypted" if path.is_file() else "not here"
+            log(f"would read secrets/{relative} ({state}: placeholder used)")
             return placeholder
         return read_tfvars(path) if relative.endswith(".tfvars") else read_env(path)
 
