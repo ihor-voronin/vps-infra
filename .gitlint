@@ -1,0 +1,13 @@
+# Commit messages (the commit-msg hook): the title says what changed,
+# the body says why and what exactly, as a list.
+[general]
+ignore = body-is-missing
+
+[title-max-length]
+line-length = 100
+
+[body-max-line-length]
+line-length = 160
+
+[title-must-not-contain-word]
+words = WIP,wip

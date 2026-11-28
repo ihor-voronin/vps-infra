@@ -1,0 +1,4 @@
+# The real file is secrets/terraform/terraform.tfvars (encrypted by git-crypt).
+# `projects` isn't set here: scripts/terraform.py builds it from projects/*.toml.
+server_ip       = "203.0.113.10"
+cloudflare_zone = "example.com"

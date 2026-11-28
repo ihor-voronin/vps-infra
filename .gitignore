@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.venv/
+.ruff_cache/
+tests/_tmp/
+
+# Terraform: plugins; the state lives only encrypted in secrets/terraform.
+terraform/.terraform/
+terraform/*.tfstate*
+terraform/terraform.tfvars
+
+# Local scratch: the git-crypt key export for the GitHub secret, never committed.
+local/
+*.key
+.env

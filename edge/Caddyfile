@@ -1,0 +1,15 @@
+# The edge Caddy. Site blocks live in sites/<slug>.caddy, one per project, written by that
+# project's deploy. Caddy obtains a Let's Encrypt certificate for every domain by itself.
+{
+	# Projects' site blocks may not set global options: everything shared is here.
+	servers {
+		protocols h1 h2 h3
+	}
+}
+
+import sites/*.caddy
+
+# Requests to the bare IP go to the default site (SERVER_IP and DEFAULT_SITE from .env).
+http://{$SERVER_IP} {
+	redir https://{$DEFAULT_SITE}{uri} permanent
+}

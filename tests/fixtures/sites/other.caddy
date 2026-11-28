@@ -1,0 +1,4 @@
+# A second project, so the fixture proves two site files import side by side.
+other.example.com {
+	reverse_proxy other-app:3000
+}

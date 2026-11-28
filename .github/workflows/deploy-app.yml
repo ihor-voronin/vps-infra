@@ -1,0 +1,94 @@
+# The deploy every project runs (docs/platform.md § 5). A project's own workflow calls it:
+#
+#   jobs:
+#     deploy:
+#       uses: ihor-voronin/vps-infra/.github/workflows/deploy-app.yml@v1
+#       with:
+#         platform-ref: v1            # the same tag as in `uses:`
+#         target: runtime
+#         url: https://dnd.voronin.app
+#       secrets: inherit              # GIT_CRYPT_KEY of the project
+#
+# It runs in the calling project's repository: checks it out, unlocks its git-crypt secrets
+# (and any encrypted content its image needs), builds the image, then runs this repository's
+# scripts/deploy_app.py at `platform-ref` against the project's deploy/project.toml.
+name: Deploy app
+
+on:
+  workflow_call:
+    inputs:
+      platform-ref:
+        description: "The vps-infra tag or commit whose deploy script to use (keep it equal to the `uses:` ref)."
+        type: string
+        default: v1
+      project:
+        description: "The project file, relative to the project's repository root."
+        type: string
+        default: deploy/project.toml
+      target:
+        description: "The Dockerfile target to build."
+        type: string
+        default: runtime
+      ref:
+        description: "The commit of the project to deploy (defaults to the triggering one)."
+        type: string
+        default: ""
+      url:
+        description: "Shown on the deployment in GitHub."
+        type: string
+        default: ""
+    secrets:
+      GIT_CRYPT_KEY:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment:
+      name: production
+      url: ${{ inputs.url }}
+    steps:
+      - name: Check out the project
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Check out vps-infra (the deploy script)
+        uses: actions/checkout@v7
+        with:
+          repository: ihor-voronin/vps-infra
+          ref: ${{ inputs.platform-ref }}
+          path: .vps-infra
+
+      - name: Unlock the project's secrets (git-crypt)
+        env:
+          GIT_CRYPT_KEY: ${{ secrets.GIT_CRYPT_KEY }}
+        run: |
+          if [ -z "$GIT_CRYPT_KEY" ]; then echo "::error::The project has no GIT_CRYPT_KEY secret"; exit 1; fi
+          sudo apt-get install -y --no-install-recommends git-crypt
+          echo "$GIT_CRYPT_KEY" | base64 -d > "$RUNNER_TEMP/git-crypt.key"
+          git-crypt unlock "$RUNNER_TEMP/git-crypt.key"
+          rm -f "$RUNNER_TEMP/git-crypt.key"
+
+      - name: Image name from the project file
+        id: project
+        run: |
+          image=$(python3 -c "import tomllib; print(tomllib.load(open('${{ inputs.project }}', 'rb'))['image'])")
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: ${{ inputs.target }}
+          tags: ${{ steps.project.outputs.image }}
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Deploy
+        run: python3 .vps-infra/scripts/deploy_app.py --project "${{ inputs.project }}"

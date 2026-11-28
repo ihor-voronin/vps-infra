@@ -1,0 +1,13 @@
+services:
+  app:
+    image: ${DEPLOY_IMAGE:-example:local}
+    container_name: example-app
+    env_file: [.env, database.env]
+    mem_limit: 256m
+    networks: [edge, pg]
+    restart: unless-stopped
+networks:
+  edge:
+    external: true
+  pg:
+    external: true

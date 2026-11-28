@@ -1,0 +1,17 @@
+# A fixture in the shape of dnd-sheet's deploy/site.caddy: CI validates the edge Caddyfile
+# together with site blocks like this one.
+dnd.example.com {
+	encode zstd gzip
+
+	@hashed path /assets/*
+	header @hashed Cache-Control "public, max-age=31536000, immutable"
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	reverse_proxy dndsheet-app:8000
+}

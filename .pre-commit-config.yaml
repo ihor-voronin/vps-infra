@@ -1,0 +1,70 @@
+# Pre-commit checks (the same in CI):
+#
+#   pre-commit install          # once: the pre-commit and commit-msg hooks
+#   pre-commit run --all-files
+default_stages: ["pre-commit"]
+default_install_hook_types: ["pre-commit", "commit-msg"]
+# secrets/ holds plaintext in an unlocked working copy by design: no formatter or scanner
+# looks at it; secrets-encrypted checks it only ever reaches git encrypted.
+exclude: |
+  (?x)^(
+    terraform/\.terraform\.lock\.hcl|
+    secrets/.*
+  )$
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files
+        args: ["--maxkb=500"]
+      - id: check-case-conflict
+      - id: check-executables-have-shebangs
+      - id: check-merge-conflict
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+        exclude: \.md$
+      - id: check-yaml
+      - id: check-toml
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.16.10
+    hooks:
+      - id: ruff-check
+        args: ["--fix"]
+      - id: ruff-format
+
+  - repo: local
+    hooks:
+      - id: trufflehog
+        name: trufflehog — secrets in changed files
+        language: docker_image
+        entry: trufflesecurity/trufflehog:3.90.0 filesystem --fail --no-update --log-level=-1
+
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1-1
+    hooks:
+      - id: shellcheck
+  - repo: https://github.com/scop/pre-commit-shfmt
+    rev: v3.14.1-1
+    hooks:
+      - id: shfmt
+        args: ["-w", "-i", "2", "-ci"]
+
+  - repo: https://github.com/jorisroovers/gitlint
+    rev: v0.19.1
+    hooks:
+      - id: gitlint
+
+  - repo: local
+    hooks:
+      - id: secrets-encrypted
+        name: git-crypt — secrets/ is committed only encrypted
+        entry: python scripts/check_secrets_encrypted.py
+        language: system
+        always_run: true
+        pass_filenames: false
+      - id: terraform-fmt
+        name: terraform fmt
+        language: system
+        entry: terraform fmt
+        files: \.(tf|tfvars)$

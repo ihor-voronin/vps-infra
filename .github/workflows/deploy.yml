@@ -1,0 +1,48 @@
+# The platform deploy (scripts/deploy_platform.py), by hand from main: Postgres, project
+# databases, the edge Caddy, deploy keys, backups. Rare, so it never runs on its own.
+# Terraform (bootstrap, DNS) stays on the owner's machine: scripts/terraform.py.
+name: Deploy platform
+
+on:
+  workflow_dispatch:
+    inputs:
+      steps:
+        description: "Comma-separated subset of: postgres,databases,edge,keys,cron"
+        default: "postgres,databases,edge,keys,cron"
+      dry-run:
+        description: "Only print what would change"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-platform
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: platform
+    steps:
+      - uses: actions/checkout@v7
+      - name: Unlock secrets (git-crypt)
+        env:
+          GIT_CRYPT_KEY: ${{ secrets.GIT_CRYPT_KEY }}
+        run: |
+          if [ -z "$GIT_CRYPT_KEY" ]; then echo "::error::The GIT_CRYPT_KEY secret is missing"; exit 1; fi
+          sudo apt-get install -y --no-install-recommends git-crypt
+          echo "$GIT_CRYPT_KEY" | base64 -d > "$RUNNER_TEMP/git-crypt.key"
+          git-crypt unlock "$RUNNER_TEMP/git-crypt.key"
+          rm -f "$RUNNER_TEMP/git-crypt.key"
+          chmod 600 secrets/ssh/id_ed25519
+      - name: Deploy
+        env:
+          STEPS: ${{ inputs.steps }}
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          args=(--steps "$STEPS")
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          python3 scripts/deploy_platform.py "${args[@]}"

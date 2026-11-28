@@ -1,0 +1,15 @@
+# A fixture in the shape of a project's deploy/project.toml (dnd-sheet's will look like this).
+slug = "example"
+image = "example:local"
+compose = "deploy/compose.yml"
+site = "deploy/site.caddy"
+container = "example-app"
+health_url = "https://example.test/healthz"
+server = "deploy/secrets/server.toml"
+ssh_key = "deploy/secrets/ssh/id_ed25519"
+migrate = ["python", "-m", "example.db", "migrate"]
+migrate_env = "deploy/secrets/migrate.env"
+
+[files]
+".env" = "deploy/secrets/prod.env"
+"database.env" = "deploy/secrets/database.env"
