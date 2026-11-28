@@ -62,8 +62,12 @@ class AppProject:
     @property
     def previous_image(self) -> str:
         """`name:tag` → `name:previous`: what ran before this deploy, for the rollback."""
-        name, _, tag = self.image.rpartition(":")
-        return f"{name if name and '/' not in tag else self.image}:previous"
+        return self.tagged("previous")
+
+    def tagged(self, tag: str) -> str:
+        """The project's image under another tag (`name:local` → `name:<tag>`)."""
+        name, _, current = self.image.rpartition(":")
+        return f"{name if name and '/' not in current else self.image}:{tag}"
 
 
 def load_project(path: Path, root: Path) -> AppProject:
@@ -158,17 +162,35 @@ class AppDeploy:
 
     def keep_previous(self) -> None:
         """What runs now, set aside for the rollback: the image as `:previous`, the files, the site."""
-        home, previous = self.project.home, f"{self.project.home}/previous"
-        names = self._kept_names()
-        image, keep = shlex.quote(self.project.image), shlex.quote(self.project.previous_image)
+        self.has_previous = self._set_aside(f"{self.project.home}/previous", self.project.previous_image)
+
+    def _set_aside(self, folder: str, tag: str) -> bool:
+        """Copy the running release (files, site, image as `tag`) into `folder`; False if no image."""
+        home, names = self.project.home, self._kept_names()
+        image, keep = shlex.quote(self.project.image), shlex.quote(tag)
         site = f"/opt/edge/sites/{self.project.slug}.caddy"
         answer = self.server.run(
-            f"rm -rf {previous} && mkdir -p {previous}"
-            f" && for f in {names}; do if [ -f {home}/$f ]; then cp -p {home}/$f {previous}/; fi; done"
-            f" && if [ -f {site} ]; then cp -p {site} {previous}/site.caddy; fi"
+            f"rm -rf {folder} && mkdir -p {folder}"
+            f" && for f in {names}; do if [ -f {home}/$f ]; then cp -p {home}/$f {folder}/; fi; done"
+            f" && if [ -f {site} ]; then cp -p {site} {folder}/site.caddy; fi"
             f" && if docker image inspect {image} >/dev/null 2>&1; then docker tag {image} {keep} && echo kept; fi"
         )
-        self.has_previous = answer.endswith("kept")
+        return answer.endswith("kept")
+
+    def _restore(self, folder: str, tag: str) -> None:
+        """Put a set-aside release back and start it (raises DeployError at the first failing command)."""
+        home, names = self.project.home, self._kept_names()
+        site = f"/opt/edge/sites/{self.project.slug}.caddy"
+        image, keep = shlex.quote(self.project.image), shlex.quote(tag)
+        for command in (
+            f"for f in {names}; do if [ -f {folder}/$f ]; then cp -p {folder}/$f {home}/; fi; done",
+            f"docker tag {keep} {image}",
+            f"if [ -f {folder}/site.caddy ]; then cp -p {folder}/site.caddy {site}; else rm -f {site}; fi",
+            CADDY.format(action="reload"),
+            f"cd {home} && DEPLOY_IMAGE={image}"
+            f" docker compose -p {self.project.slug} -f compose.yml up -d --remove-orphans",
+        ):
+            self.server.run(command)
 
     # 2 -------------------------------------------------------------------------------
     def ship_image(self) -> None:
@@ -251,23 +273,10 @@ class AppDeploy:
         if not self.has_previous:
             return DeployError(f"{error}\nno previous version on the server to go back to (the first deploy)")
         log("the deploy failed: rolling back to the previous version…")
-        home, previous = self.project.home, f"{self.project.home}/previous"
-        site = f"/opt/edge/sites/{self.project.slug}.caddy"
-        image, keep = shlex.quote(self.project.image), shlex.quote(self.project.previous_image)
-        names = self._kept_names()
-        steps = [
-            f"for f in {names}; do if [ -f {previous}/$f ]; then cp -p {previous}/$f {home}/; fi; done",
-            f"docker tag {keep} {image}",
-            f"if [ -f {previous}/site.caddy ]; then cp -p {previous}/site.caddy {site}; else rm -f {site}; fi",
-            CADDY.format(action="reload"),
-            f"cd {home} && DEPLOY_IMAGE={image}"
-            f" docker compose -p {self.project.slug} -f compose.yml up -d --remove-orphans",
-        ]
-        for command in steps:
-            try:
-                self.server.run(command)
-            except DeployError as failure:
-                return DeployError(f"{error}\nthe rollback failed too, at: {command}\n{failure}")
+        try:
+            self._restore(f"{self.project.home}/previous", self.project.previous_image)
+        except DeployError as failure:
+            return DeployError(f"{error}\nthe rollback failed too: {failure}")
         if not self._healthy(attempts=30):
             logs = self.server.run(f"docker logs --tail 60 {self.project.container}", check=False)
             return DeployError(f"{error}\nrolled back, but the previous version isn't healthy either\n{logs}")
@@ -282,6 +291,40 @@ class AppDeploy:
             except DeployError as error:
                 raise self.roll_back(error) from error
         log(f"done: {self.project.health_url}")
+
+    def rollback(self) -> None:
+        """By hand (the Rollback button): swap the running release with the previous one.
+
+        The running release becomes the new `previous`, so a second rollback goes forward again.
+        Migrations aren't undone, as in the automatic rollback.
+        """
+        previous, current = f"{self.project.home}/previous", f"{self.project.home}/current"
+        keep, aside = self.project.previous_image, self.project.tagged("current")
+        check = (
+            f"if [ -f {previous}/compose.yml ] && docker image inspect {shlex.quote(keep)} >/dev/null 2>&1;"
+            " then echo yes; fi"
+        )
+        if not self.server.dry_run and self.server.run(check) != "yes":
+            raise DeployError(f"nothing to roll back to: no {previous}/ or {keep} on the server")
+        log("rolling back: the previous release starts, the running one becomes the previous")
+        self._set_aside(current, aside)
+        try:
+            self._restore(previous, keep)
+        except DeployError as failure:
+            raise DeployError(
+                f"the rollback failed: {failure}\nthe running release is kept in {current}/"
+            ) from failure
+        if not self.server.dry_run and not self._healthy(attempts=45):
+            logs = self.server.run(f"docker logs --tail 60 {self.project.container}", check=False)
+            raise DeployError(
+                f"the previous release isn't healthy: to go forward again, restore {current}/ "
+                f"(docs/deploys.md, rollback by hand)\n{logs}"
+            )
+        self.server.run(
+            f"rm -rf {previous} && mv {current} {previous}"
+            f" && docker tag {shlex.quote(aside)} {shlex.quote(keep)} && docker rmi {shlex.quote(aside)} >/dev/null"
+        )
+        log(f"rolled back: {self.project.health_url} runs the previous release (press again to go forward)")
 
 
 def connect(project: AppProject, *, dry_run: bool) -> Server:
@@ -300,6 +343,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--project", type=Path, default=Path("deploy/project.toml"))
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="the project's repository root")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--rollback", action="store_true", help="swap the running release with the previous one (no build, no upload)"
+    )
     args = parser.parse_args(argv)
     try:
         project = load_project(args.root / args.project, args.root)
@@ -310,7 +356,10 @@ def main(argv: list[str] | None = None) -> int:
             )
         else:
             deploy = AppDeploy(project, server)
-        deploy.deploy()
+        if args.rollback:
+            deploy.rollback()
+        else:
+            deploy.deploy()
     except DeployError as error:
         sys.stderr.write(f"[deploy] error: {error}\n")
         return 1
