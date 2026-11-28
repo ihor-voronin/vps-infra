@@ -164,6 +164,20 @@ secrets-encrypted); `terraform validate`; `caddy validate` of the edge Caddyfile
 site files from `tests/fixtures/sites/`; `tests/postgres_isolation.sh` (real configs, two
 provisioned projects, every privilege check); and `pytest tests` for the deploy scripts.
 
+### Rules: only the owner merges
+
+Three rulesets in `.github/rulesets/`, the same model as dnd-sheet's (its docs/ci.md,
+"Rules for main"). GitHub applies all of them, and a bypass in one doesn't lift another.
+
+| Ruleset | What it does |
+| --- | --- |
+| `main.json` | main changes only through a PR; required checks `pre-commit`, `terraform`, `caddy`, `postgres`, `scripts`; the branch up to date with main; conversations resolved; squash only, linear history; no force-push or deletion. Nobody bypasses it, the owner included |
+| `main-merge.json` | blocks every update of main; the only bypass is the Repository admin role, and only through a PR. In a personal repository the owner is the only admin, so only the owner merges, and only a PR that passed `main.json` |
+| `release-tags.json` | only the admin creates, moves or deletes `v*` tags. Every project runs `deploy-app.yml@v1` with its own secrets, so whoever can move `v1` can run code with them |
+
+To apply them: Settings → Rules → Rulesets → New ruleset → Import a ruleset, once per file.
+When a file changes (a new CI job), edit the existing ruleset to match.
+
 ## 6. Adding a project
 
 1. In the project: generate a deploy key (`ssh-keygen -t ed25519 -C <slug>-deploy -f
@@ -193,7 +207,7 @@ About an hour of wiring once the platform exists.
 
 | # | Step | Downtime | Effort |
 | --- | --- | --- | --- |
-| 1 | This repository on GitHub, git-crypt, the `GIT_CRYPT_KEY` secret. Copy from dnd-sheet: `ssh/`, `cloudflare.env`, `racknerd.env`, `terraform/terraform.tfvars` and `terraform.tfstate` into `secrets/`. `terraform plan` here must show **no DNS change** (a `moved` block maps the old resource) and only a bootstrap rerun | none | 2–3 h |
+| 1 | **Done 2026-11-28** except the Actions secret. This repository on GitHub, git-crypt, the `GIT_CRYPT_KEY` secret. Copy from dnd-sheet: `ssh/`, `cloudflare.env`, `racknerd.env`, `terraform/terraform.tfvars` and `terraform.tfstate` into `secrets/`. `terraform plan` here must show **no DNS change** (a `moved` block maps the old resource) and only a bootstrap rerun | none | 2–3 h |
 | 2 | `terraform apply` (the new bootstrap is idempotent: it adds `/opt/edge`, `/opt/pg`, keeps everything else) | none | 0.5 h |
 | 3 | Edge: copy the `dndsheet_caddy-data` volume into `edge-caddy-data` (certificates move with it). Stop dnd-sheet's Caddy, `deploy_platform.py` starts the edge one with `sites/dndsheet.caddy` | ~10 s | 2 h |
 | 4 | dnd-sheet: `deploy/compose.yml` without Caddy, on `edge`; `site.caddy`, `project.toml`, a new deploy key; `deploy.yml` → `deploy-app.yml@v1`. Old key removed from `authorized_keys` | ~5 s | 2–3 h |

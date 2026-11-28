@@ -51,11 +51,17 @@ def read_tfvars(path: Path) -> dict[str, str]:
     return values
 
 
+def is_encrypted(path: Path) -> bool:
+    """git-crypt ciphertext: the repository isn't unlocked here (CI without the key)."""
+    with path.open("rb") as file:
+        return file.read(len(MAGIC)) == MAGIC
+
+
 def ensure_plaintext(path: Path) -> None:
     """The file exists and isn't git-crypt ciphertext (the repository is unlocked)."""
     if not path.is_file():
         raise DeployError(f"{path} is missing")
-    if path.read_bytes()[: len(MAGIC)] == MAGIC:
+    if is_encrypted(path):
         raise DeployError(f"{path} is encrypted: run `git-crypt unlock` first")
 
 
