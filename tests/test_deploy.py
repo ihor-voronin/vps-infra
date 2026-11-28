@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
@@ -64,7 +65,12 @@ def _platform_ready() -> dict[str, str]:
 def _app(server: FakeServer, image_id: str = "sha256:new") -> deploy_app.AppDeploy:
     project = deploy_app.load_project(FIXTURE_APP / "deploy" / "project.toml", FIXTURE_APP)
     return deploy_app.AppDeploy(
-        project, server, image_id=lambda image: image_id, save=lambda image, archive: None, public_ok=lambda url: True
+        project,
+        server,
+        image_id=lambda image: image_id,
+        save=lambda image, archive: None,
+        public_ok=lambda url: True,
+        sleep=lambda seconds: None,
     )
 
 
@@ -78,6 +84,7 @@ def test_app_deploy_runs_the_steps_in_order() -> None:
     order = [
         "run docker network inspect edge pg",
         "run docker exec pg psql",
+        "run rm -rf /opt/example/previous",
         "run cat /opt/example/IMAGE_ID",
         "put /tmp/example-image.tar.gz",
         "run docker load",
@@ -118,6 +125,15 @@ def test_missing_platform_stops_before_anything_changes() -> None:
     assert not any(entry.startswith(("write", "put")) for entry in server.log)
 
 
+def test_project_without_migrations_needs_only_edge() -> None:
+    server = FakeServer(_platform_ready())
+    app = _app(server)
+    app.project = dataclasses.replace(app.project, migrate=(), migrate_env=None)
+    app.deploy()
+    assert "run docker network inspect edge >/dev/null 2>&1 && echo ok" in server.log
+    assert not any("pg_database" in entry or "--network pg" in entry for entry in server.log)
+
+
 def test_missing_database_names_the_fix() -> None:
     server = FakeServer({"docker network inspect": "ok", "pg_database": ""})
     with pytest.raises(DeployError, match=r"projects/example\.toml"):
@@ -138,6 +154,59 @@ def test_invalid_site_file_is_put_back() -> None:
         _app(server).deploy()
     assert any("mv /opt/edge/sites/example.caddy.bak" in entry for entry in server.log)
     assert not any("caddy reload" in entry for entry in server.log)
+
+
+class BrokenRelease(FakeServer):
+    """The new release never gets healthy; the previous one does once its image is back."""
+
+    def __init__(self) -> None:
+        super().__init__({**_platform_ready(), "docker image inspect": "kept"})
+        self.restored = False
+
+    def run(self, command: str, *, stdin: bytes | None = None, check: bool = True) -> str:
+        if command.startswith("docker tag example:previous example:local"):
+            self.restored = True
+        if "Health.Status" in command:
+            self.log.append(f"run {command}")
+            return "healthy" if self.restored else "unhealthy"
+        return super().run(command, stdin=stdin, check=check)
+
+
+def test_unhealthy_release_rolls_back_to_the_previous_one() -> None:
+    server = BrokenRelease()
+    with pytest.raises(DeployError, match="rolled back: the previous version is running and healthy"):
+        _app(server).deploy()
+    keep = next(entry for entry in server.log if entry.startswith("run rm -rf /opt/example/previous"))
+    assert "cp -p /opt/edge/sites/example.caddy /opt/example/previous/site.caddy" in keep
+    assert "docker tag example:local example:previous" in keep
+    restore = server.log[server.log.index("run docker tag example:previous example:local") :]
+    assert any("cp -p /opt/example/previous/site.caddy /opt/edge/sites/example.caddy" in entry for entry in restore)
+    assert any("caddy reload" in entry for entry in restore)
+    assert any("docker compose -p example -f compose.yml up -d" in entry for entry in restore)
+
+
+def test_rollback_that_stays_unhealthy_says_so() -> None:
+    server = FakeServer({**_platform_ready(), "docker image inspect": "kept", "Health.Status": "unhealthy"})
+    with pytest.raises(DeployError, match="isn't healthy either"):
+        _app(server).deploy()
+
+
+def test_first_deploy_has_nothing_to_roll_back_to() -> None:
+    server = FakeServer({**_platform_ready(), "Health.Status": "unhealthy"})
+    with pytest.raises(DeployError, match="no previous version"):
+        _app(server).deploy()
+    assert "run docker tag example:previous example:local" not in server.log
+
+
+def test_previous_image_tag() -> None:
+    project = deploy_app.load_project(FIXTURE_APP / "deploy" / "project.toml", FIXTURE_APP)
+    for image, previous in (
+        ("example:local", "example:previous"),
+        ("example", "example:previous"),
+        ("ghcr.io/me/app:1.2", "ghcr.io/me/app:previous"),
+        ("registry:5000/app", "registry:5000/app:previous"),
+    ):
+        assert dataclasses.replace(project, image=image).previous_image == previous
 
 
 def test_project_file_is_checked(tmp: Path) -> None:
