@@ -38,11 +38,28 @@ merge to main ─► project CI green ─► deploy-app.yml (in the project's re
 
 ### What a failure does
 
+Before it changes anything, the deploy sets aside what runs now: the image is tagged
+`<name>:previous`, and `compose.yml`, `IMAGE_ID`, the env files and the site file are
+copied to `/opt/<slug>/previous/`. If any later step fails, it **rolls back**: puts those
+back, reloads Caddy, runs `up -d` again and waits for health. The job still fails, and its
+error ends with "rolled back: the previous version is running and healthy" (or says that
+the previous version isn't healthy either, or that a first deploy has nothing to go back to).
+
 | Fails | Result |
 | --- | --- |
-| a migration | the deploy stops before `up -d`. The old app keeps running. Each dnd-sheet migration file is one transaction, so a failed one leaves nothing behind |
-| the new app doesn't become healthy | the deploy fails. The schema is already migrated, which is why migrations must stay compatible with the previous version (below) |
-| `caddy validate` | the previous site file is put back. Every site keeps working |
+| a migration | rollback before `up -d`: the old app never stopped. Each dnd-sheet migration file is one transaction, so a failed one leaves nothing behind |
+| the new app doesn't become healthy | rollback: the previous image runs again. The schema stays migrated (nothing is undone), which is why migrations must stay compatible with the previous version (below) |
+| `caddy validate` | the previous site file is put back, then the rollback. Every site keeps working |
+
+By hand, the same rollback is (the deploy left `previous/` and the `:previous` image):
+
+```sh
+cd /opt/<slug> && cp -p previous/compose.yml previous/IMAGE_ID previous/.env . \
+  && docker tag <name>:previous <name>:local \
+  && DEPLOY_IMAGE=<name>:local docker compose -p <slug> -f compose.yml up -d
+cp -p previous/site.caddy /opt/edge/sites/<slug>.caddy \
+  && docker exec edge-caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+```
 
 ### The rule that makes this safe: expand, then contract
 

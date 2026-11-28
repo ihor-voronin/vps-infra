@@ -7,13 +7,18 @@ Run from the project's repository root, with the image already built:
     python <vps-infra>/scripts/deploy_app.py --project deploy/project.toml --dry-run
 
 GitHub Actions runs it through .github/workflows/deploy-app.yml. Steps (docs/platform.md § 5):
-1. the platform is there: networks `edge` and `pg`, the project's database (if it migrates);
+1. the platform is there: the network `edge`; `pg` and the project's database if it migrates;
+   what runs now is kept in /opt/<slug>/previous/ (files, site) and as the `:previous` image;
 2. the image: uploaded only when its id changed (/opt/<slug>/IMAGE_ID);
 3. /opt/<slug>: compose.yml and the env files from [files] (mode 600);
 4. migrations: a one-shot container on `pg` with the owner role; the env file is deleted after;
 5. `docker compose -p <slug> up -d --remove-orphans`;
 6. the Caddy site file: written, validated, reloaded, or put back as it was;
 7. wait for the container's health and the public health URL.
+
+If any of steps 2–7 fails, the deploy rolls back: the previous image, files and site go
+back, `up -d` again, and the error says whether the old version is healthy. Migrations
+aren't undone (they're forward-only and must keep the previous release working).
 """
 
 from __future__ import annotations
@@ -25,6 +30,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -52,6 +58,12 @@ class AppProject:
     @property
     def home(self) -> str:
         return f"/opt/{self.slug}"
+
+    @property
+    def previous_image(self) -> str:
+        """`name:tag` → `name:previous`: what ran before this deploy, for the rollback."""
+        name, _, tag = self.image.rpartition(":")
+        return f"{name if name and '/' not in tag else self.image}:previous"
 
 
 def load_project(path: Path, root: Path) -> AppProject:
@@ -114,20 +126,24 @@ class AppDeploy:
         image_id: Callable[[str], str] = local_image_id,
         save: Callable[[str, Path], None] = save_image,
         public_ok: Callable[[str], bool] = https_ok,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.project = project
         self.server = server
         self.image_id = image_id
         self.save = save
         self.public_ok = public_ok
+        self.sleep = sleep
+        self.has_previous = False
 
     # 1 -------------------------------------------------------------------------------
     def check_platform(self) -> None:
         if self.server.dry_run:
-            log("would check: networks edge and pg, the project's database")
+            log("would check: the network edge (and pg with the project's database, if it migrates)")
             return
-        if self.server.run("docker network inspect edge pg >/dev/null 2>&1 && echo ok", check=False) != "ok":
-            raise DeployError("networks `edge`/`pg` are missing: run the vps-infra platform deploy first")
+        networks = "edge pg" if self.project.migrate else "edge"
+        if self.server.run(f"docker network inspect {networks} >/dev/null 2>&1 && echo ok", check=False) != "ok":
+            raise DeployError(f"network(s) {networks} missing: run the vps-infra platform deploy first")
         if self.project.migrate:
             query = f"SELECT 1 FROM pg_database WHERE datname = '{self.project.slug}'"
             if self.server.run(f'docker exec pg psql -U postgres -Atc "{query}"', check=False) != "1":
@@ -135,6 +151,24 @@ class AppDeploy:
                     f"no database {self.project.slug!r}: add projects/{self.project.slug}.toml and its secrets "
                     "in vps-infra, then run the platform deploy"
                 )
+
+    def _kept_names(self) -> str:
+        """The files of /opt/<slug> a rollback puts back (dotfiles like .env included)."""
+        return " ".join(shlex.quote(name) for name in ("compose.yml", "IMAGE_ID", *self.project.files))
+
+    def keep_previous(self) -> None:
+        """What runs now, set aside for the rollback: the image as `:previous`, the files, the site."""
+        home, previous = self.project.home, f"{self.project.home}/previous"
+        names = self._kept_names()
+        image, keep = shlex.quote(self.project.image), shlex.quote(self.project.previous_image)
+        site = f"/opt/edge/sites/{self.project.slug}.caddy"
+        answer = self.server.run(
+            f"rm -rf {previous} && mkdir -p {previous}"
+            f" && for f in {names}; do if [ -f {home}/$f ]; then cp -p {home}/$f {previous}/; fi; done"
+            f" && if [ -f {site} ]; then cp -p {site} {previous}/site.caddy; fi"
+            f" && if docker image inspect {image} >/dev/null 2>&1; then docker tag {image} {keep} && echo kept; fi"
+        )
+        self.has_previous = answer.endswith("kept")
 
     # 2 -------------------------------------------------------------------------------
     def ship_image(self) -> None:
@@ -201,24 +235,52 @@ class AppDeploy:
         if self.server.dry_run:
             log(f"would wait for {self.project.container} and {self.project.health_url}")
             return
-        status = f"docker inspect -f '{{{{.State.Health.Status}}}}' {self.project.container} 2>/dev/null || true"
-        if not wait_for(lambda: self.server.run(status) == "healthy", attempts=45, delay=2):
+        if not self._healthy(attempts=45):
             logs = self.server.run(f"docker logs --tail 60 {self.project.container}", check=False)
             raise DeployError(f"{self.project.container} did not become healthy\n{logs}")
-        if not wait_for(lambda: self.public_ok(self.project.health_url), attempts=30, delay=3):
+        if not wait_for(lambda: self.public_ok(self.project.health_url), attempts=30, delay=3, sleep=self.sleep):
             log(f"warning: {self.project.health_url} isn't answering yet (a new certificate?)")
 
+    def _healthy(self, attempts: int) -> bool:
+        status = f"docker inspect -f '{{{{.State.Health.Status}}}}' {self.project.container} 2>/dev/null || true"
+        return wait_for(lambda: self.server.run(status) == "healthy", attempts=attempts, delay=2, sleep=self.sleep)
+
+    # rollback ------------------------------------------------------------------------
+    def roll_back(self, error: DeployError) -> DeployError:
+        """Put back what keep_previous set aside and start it; the error says how that went."""
+        if not self.has_previous:
+            return DeployError(f"{error}\nno previous version on the server to go back to (the first deploy)")
+        log("the deploy failed: rolling back to the previous version…")
+        home, previous = self.project.home, f"{self.project.home}/previous"
+        site = f"/opt/edge/sites/{self.project.slug}.caddy"
+        image, keep = shlex.quote(self.project.image), shlex.quote(self.project.previous_image)
+        names = self._kept_names()
+        steps = [
+            f"for f in {names}; do if [ -f {previous}/$f ]; then cp -p {previous}/$f {home}/; fi; done",
+            f"docker tag {keep} {image}",
+            f"if [ -f {previous}/site.caddy ]; then cp -p {previous}/site.caddy {site}; else rm -f {site}; fi",
+            CADDY.format(action="reload"),
+            f"cd {home} && DEPLOY_IMAGE={image}"
+            f" docker compose -p {self.project.slug} -f compose.yml up -d --remove-orphans",
+        ]
+        for command in steps:
+            try:
+                self.server.run(command)
+            except DeployError as failure:
+                return DeployError(f"{error}\nthe rollback failed too, at: {command}\n{failure}")
+        if not self._healthy(attempts=30):
+            logs = self.server.run(f"docker logs --tail 60 {self.project.container}", check=False)
+            return DeployError(f"{error}\nrolled back, but the previous version isn't healthy either\n{logs}")
+        return DeployError(f"{error}\nrolled back: the previous version is running and healthy")
+
     def deploy(self) -> None:
-        for step in (
-            self.check_platform,
-            self.ship_image,
-            self.write_files,
-            self.migrate,
-            self.up,
-            self.site,
-            self.wait,
-        ):
-            step()
+        self.check_platform()
+        self.keep_previous()
+        for step in (self.ship_image, self.write_files, self.migrate, self.up, self.site, self.wait):
+            try:
+                step()
+            except DeployError as error:
+                raise self.roll_back(error) from error
         log(f"done: {self.project.health_url}")
 
 

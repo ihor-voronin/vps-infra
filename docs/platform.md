@@ -151,6 +151,9 @@ project's git-crypt key, so the image may contain encrypted content) and runs
    invalid file is removed again, and Caddy keeps serving the old config for every site.
 7. Waits for the container to be healthy and for the public health URL.
 
+If any of steps 2–7 fails, it rolls back to what ran before (the `:previous` image and
+`/opt/<slug>/previous/`, set aside right after step 1): [deploys.md § 1](deploys.md#what-a-failure-does).
+
 `concurrency: deploy-<slug>` per project. Two projects may deploy at the same time: their
 files don't overlap, Caddy serializes reloads, and migrations lock per database.
 
@@ -209,8 +212,8 @@ About an hour of wiring once the platform exists.
 | --- | --- | --- | --- |
 | 1 | **Done 2026-11-28** except the Actions secret. This repository on GitHub, git-crypt, the `GIT_CRYPT_KEY` secret. Copy from dnd-sheet: `ssh/`, `cloudflare.env`, `racknerd.env`, `terraform/terraform.tfvars` and `terraform.tfstate` into `secrets/`. `terraform plan` here must show **no DNS change** (a `moved` block maps the old resource) and only a bootstrap rerun | none | 2–3 h |
 | 2 | **Done 2026-11-28.** `terraform apply` (the new bootstrap is idempotent: it adds `/opt/edge`, `/opt/pg`, keeps everything else) | none | 0.5 h |
-| 3 | Edge: copy the `dndsheet_caddy-data` volume into `edge-caddy-data` (certificates move with it). Stop dnd-sheet's Caddy, `deploy_platform.py` starts the edge one with `sites/dndsheet.caddy` | ~10 s | 2 h |
-| 4 | dnd-sheet: `deploy/compose.yml` without Caddy, on `edge`; `site.caddy`, `project.toml`, a new deploy key; `deploy.yml` → `deploy-app.yml@v1`. Old key removed from `authorized_keys` | ~5 s | 2–3 h |
+| 3 | **Done 2026-11-28** (~5 s down, the certificate moved with the volume). Edge: copy the `dndsheet_caddy-data` volume into `edge-caddy-data` (certificates move with it). Stop dnd-sheet's Caddy, `deploy_platform.py` starts the edge one with `sites/dndsheet.caddy` | ~10 s | 2 h |
+| 4 | **Done 2026-11-28** on the server; dnd-sheet's PR and the `v1` tag finish it. dnd-sheet: `deploy/compose.yml` without Caddy, on `edge`; `site.caddy`, `project.toml`, a new deploy key; `deploy.yml` → `deploy-app.yml@v1`. Old key removed from `authorized_keys` | ~5 s | 2–3 h |
 | 5 | PostgreSQL: `secrets/postgres.env`, `new_project_secrets.py dndsheet`, platform deploy. dnd-sheet's `project.toml` gets `migrate`; the app still runs on SQLite (`database.env` isn't in its `env_file` yet) | none | 2 h |
 | 6 | Backups: `backup.env` (R2 token, ping URL), cron; a restore check | none | 2–3 h |
 | 7 | Data cutover (dnd-sheet docs/database.md § 4): `database.env` into the app's `env_file`, copy and verify, deploy | ~5 min | 1 h |
