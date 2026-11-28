@@ -21,6 +21,9 @@ services:
       - caddy-data:/data
       - caddy-config:/config
     mem_limit: 128m
+    logging: # json-file, rotated: at most 3 × 10 MB per container, the oldest is dropped
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
     networks: [edge]
     restart: unless-stopped
 

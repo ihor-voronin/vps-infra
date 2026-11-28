@@ -185,7 +185,9 @@ When a file changes (a new CI job), edit the existing ruleset to match.
 ## 6. Adding a project
 
 1. In the project: generate a deploy key (`ssh-keygen -t ed25519 -C <slug>-deploy -f
-   deploy/secrets/ssh/deploy_ed25519`).
+   deploy/secrets/ssh/deploy_ed25519`). Its `deploy/compose.yml` gives every service a
+   `mem_limit` and rotated logs (`logging: json-file`, `max-size: "10m"`, `max-file: "3"`):
+   Docker's default keeps a container's log unbounded until the container is recreated.
 2. Here, in a PR: `projects/<slug>.toml` (slug, domain, `database = true`, `deploy_key` =
    the public half). If it has a database, run `new_project_secrets.py`. Merge, run
    `terraform apply` (the DNS record), then the platform deploy (database, roles, key).
