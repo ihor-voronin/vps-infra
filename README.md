@@ -21,8 +21,8 @@ migrations, cutover, rollback):
 [dnd-sheet/docs/database.md](https://github.com/ihor-voronin/dnd-sheet/blob/main/docs/database.md).
 
 **Status (2026-11-28):** live. The server runs the edge Caddy from here, and dnd-sheet
-deploys through `deploy-app.yml@v1` and runs on the shared PostgreSQL (move steps 1–5 and 7 of
-[docs/platform.md § 8](docs/platform.md#8-moving-dnd-sheet-here) done; backups to R2 are next). **Terraform runs only from this
+deploys through `deploy-app.yml@v1` and runs on the shared PostgreSQL (the move, [docs/platform.md § 8](docs/platform.md#8-moving-dnd-sheet-here), is done except
+step 6: backups to R2, postponed by the owner). **Terraform runs only from this
 repository.**
 
 ## Buttons
