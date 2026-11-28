@@ -208,7 +208,7 @@ About an hour of wiring once the platform exists.
 | # | Step | Downtime | Effort |
 | --- | --- | --- | --- |
 | 1 | **Done 2026-11-28** except the Actions secret. This repository on GitHub, git-crypt, the `GIT_CRYPT_KEY` secret. Copy from dnd-sheet: `ssh/`, `cloudflare.env`, `racknerd.env`, `terraform/terraform.tfvars` and `terraform.tfstate` into `secrets/`. `terraform plan` here must show **no DNS change** (a `moved` block maps the old resource) and only a bootstrap rerun | none | 2–3 h |
-| 2 | `terraform apply` (the new bootstrap is idempotent: it adds `/opt/edge`, `/opt/pg`, keeps everything else) | none | 0.5 h |
+| 2 | **Done 2026-11-28.** `terraform apply` (the new bootstrap is idempotent: it adds `/opt/edge`, `/opt/pg`, keeps everything else) | none | 0.5 h |
 | 3 | Edge: copy the `dndsheet_caddy-data` volume into `edge-caddy-data` (certificates move with it). Stop dnd-sheet's Caddy, `deploy_platform.py` starts the edge one with `sites/dndsheet.caddy` | ~10 s | 2 h |
 | 4 | dnd-sheet: `deploy/compose.yml` without Caddy, on `edge`; `site.caddy`, `project.toml`, a new deploy key; `deploy.yml` → `deploy-app.yml@v1`. Old key removed from `authorized_keys` | ~5 s | 2–3 h |
 | 5 | PostgreSQL: `secrets/postgres.env`, `new_project_secrets.py dndsheet`, platform deploy. dnd-sheet's `project.toml` gets `migrate`; the app still runs on SQLite (`database.env` isn't in its `env_file` yet) | none | 2 h |
