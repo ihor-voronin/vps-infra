@@ -125,6 +125,15 @@ def test_missing_platform_stops_before_anything_changes() -> None:
     assert not any(entry.startswith(("write", "put")) for entry in server.log)
 
 
+def test_project_without_migrations_needs_only_edge() -> None:
+    server = FakeServer(_platform_ready())
+    app = _app(server)
+    app.project = dataclasses.replace(app.project, migrate=(), migrate_env=None)
+    app.deploy()
+    assert "run docker network inspect edge >/dev/null 2>&1 && echo ok" in server.log
+    assert not any("pg_database" in entry or "--network pg" in entry for entry in server.log)
+
+
 def test_missing_database_names_the_fix() -> None:
     server = FakeServer({"docker network inspect": "ok", "pg_database": ""})
     with pytest.raises(DeployError, match=r"projects/example\.toml"):

@@ -7,6 +7,7 @@ the commands instead of running them, and tests pass their own fake with the sam
 from __future__ import annotations
 
 import re
+import sys
 import subprocess
 import time
 import urllib.request
@@ -24,7 +25,12 @@ class DeployError(RuntimeError):
 
 
 def log(message: str) -> None:
-    print(f"[deploy] {message}", flush=True)
+    line = f"[deploy] {message}\n"
+    stream = sys.stdout
+    # A Windows console in cp1251 can't print "→" or "…": replace them, never crash a deploy.
+    encoding = getattr(stream, "encoding", None) or "utf-8"
+    stream.write(line.encode(encoding, "replace").decode(encoding))
+    stream.flush()
 
 
 def read_env(path: Path) -> dict[str, str]:

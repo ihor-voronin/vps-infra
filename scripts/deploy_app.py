@@ -7,7 +7,7 @@ Run from the project's repository root, with the image already built:
     python <vps-infra>/scripts/deploy_app.py --project deploy/project.toml --dry-run
 
 GitHub Actions runs it through .github/workflows/deploy-app.yml. Steps (docs/platform.md § 5):
-1. the platform is there: networks `edge` and `pg`, the project's database (if it migrates);
+1. the platform is there: the network `edge`; `pg` and the project's database if it migrates;
    what runs now is kept in /opt/<slug>/previous/ (files, site) and as the `:previous` image;
 2. the image: uploaded only when its id changed (/opt/<slug>/IMAGE_ID);
 3. /opt/<slug>: compose.yml and the env files from [files] (mode 600);
@@ -139,10 +139,11 @@ class AppDeploy:
     # 1 -------------------------------------------------------------------------------
     def check_platform(self) -> None:
         if self.server.dry_run:
-            log("would check: networks edge and pg, the project's database")
+            log("would check: the network edge (and pg with the project's database, if it migrates)")
             return
-        if self.server.run("docker network inspect edge pg >/dev/null 2>&1 && echo ok", check=False) != "ok":
-            raise DeployError("networks `edge`/`pg` are missing: run the vps-infra platform deploy first")
+        networks = "edge pg" if self.project.migrate else "edge"
+        if self.server.run(f"docker network inspect {networks} >/dev/null 2>&1 && echo ok", check=False) != "ok":
+            raise DeployError(f"network(s) {networks} missing: run the vps-infra platform deploy first")
         if self.project.migrate:
             query = f"SELECT 1 FROM pg_database WHERE datname = '{self.project.slug}'"
             if self.server.run(f'docker exec pg psql -U postgres -Atc "{query}"', check=False) != "1":

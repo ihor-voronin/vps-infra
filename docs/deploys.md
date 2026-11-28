@@ -54,7 +54,11 @@ the previous version isn't healthy either, or that a first deploy has nothing to
 By hand, the same rollback is (the deploy left `previous/` and the `:previous` image):
 
 ```sh
-cd /opt/<slug> && cp -p previous/compose.yml previous/IMAGE_ID previous/.env .   && docker tag <name>:previous <name>:local   && docker compose -p <slug> -f compose.yml up -d
+cd /opt/<slug> && cp -p previous/compose.yml previous/IMAGE_ID previous/.env . \
+  && docker tag <name>:previous <name>:local \
+  && DEPLOY_IMAGE=<name>:local docker compose -p <slug> -f compose.yml up -d
+cp -p previous/site.caddy /opt/edge/sites/<slug>.caddy \
+  && docker exec edge-caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
 ```
 
 ### The rule that makes this safe: expand, then contract

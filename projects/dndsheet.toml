@@ -4,8 +4,8 @@ domain = "dnd.voronin.app"
 # A database and two roles on the shared PostgreSQL (dndsheet, dndsheet_app); passwords in
 # secrets/projects/dndsheet.env (scripts/new_project_secrets.py).
 database = true
-# The public half of the project's own deploy key (docs/platform.md § 6). Empty until the
-# key is generated: the platform deploy then adds nothing for this project.
-deploy_key = ""
+# The public half of the project's own deploy key (docs/platform.md § 6); the private half
+# is dnd-sheet's deploy/secrets/ssh/deploy_ed25519 (git-crypt).
+deploy_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICqC4AwmteJyAC7tajA/N2rcfPeoxRRd+WeSoMMnZsow dndsheet-deploy-2026-11"
 # The bare server IP redirects here.
 default = true
