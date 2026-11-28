@@ -27,6 +27,9 @@ services:
       - ./pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
     # 2.4 GiB box shared with the apps: Postgres gets a hard ceiling; shared_buffers is 128 MB.
     mem_limit: 512m
+    logging: # json-file, rotated: at most 3 × 10 MB per container, the oldest is dropped
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
     shm_size: 128m
     stop_grace_period: 60s
     healthcheck:
