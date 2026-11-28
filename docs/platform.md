@@ -128,7 +128,8 @@ bootstrap and DNS. Then `deploy_platform.py` runs, stateless, in this order:
    Lines outside the block are left alone.
 5. Cron: `/etc/cron.daily/pg-backup`, `/etc/cron.weekly/pg-restore-check`.
 
-`--dry-run` prints every step and touches nothing.
+`--dry-run` prints every step and touches nothing. The **Deploy platform** button runs the
+same script, one step or all: [buttons.md](buttons.md#deploy-platform).
 
 ### A project (every merge to main)
 
