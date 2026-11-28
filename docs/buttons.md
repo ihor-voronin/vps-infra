@@ -54,11 +54,10 @@ nothing the second time.
 | `databases` | for every project with `database = true`: `create-project.sql` with the passwords from `secrets/projects/<slug>.env`. Creates or updates the two roles, the database and the grants, and resets the passwords to the committed ones | a new project with a database; rotated passwords | none |
 | `cron` | `/opt/pg/backup.env` (from `secrets/backup.env`, if present), `/etc/cron.daily/pg-backup` (nightly dump to R2), `/etc/cron.weekly/pg-restore-check` (restores the latest dump into a scratch database) | backup settings changed | none |
 
-**Today (2026-11-28)** only `edge` and `keys` are live. PostgreSQL arrives with step 5 of the
-move ([platform.md § 8](platform.md#8-moving-dnd-sheet-here)): until `secrets/postgres.env`
-exists, `postgres`, `databases` and `all` stop with "secrets/postgres.env is missing"
-(`postgres` has already uploaded its config files to `/opt/pg` by then, which is harmless).
-Backups (`cron`) are step 6.
+**Today (2026-11-28)** `edge`, `keys`, `postgres` and `databases` are live (step 5 of the
+move, [platform.md § 8](platform.md#8-moving-dnd-sheet-here)). `cron` waits for step 6: it
+needs `secrets/backup.env` (the R2 token and the ping URL), and without it the nightly
+backup has nowhere to upload. So until then press single steps, not `all`.
 
 ## Terraform plan
 
