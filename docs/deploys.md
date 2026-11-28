@@ -112,7 +112,7 @@ site = "deploy/site.caddy"
 container = "dndsheet-app"
 health_url = "https://dnd.voronin.app/healthz"
 server = "deploy/secrets/server.toml"        # host, user, port
-ssh_key = "deploy/secrets/ssh/id_ed25519"     # dnd-sheet's own deploy key
+ssh_key = "deploy/secrets/ssh/deploy_ed25519" # dnd-sheet's own deploy key
 migrate = ["python", "-m", "dndsheet.db", "migrate"]
 migrate_env = "deploy/secrets/migrate.env"    # DNDSHEET_DATABASE_URL with the owner role
 
