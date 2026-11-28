@@ -232,6 +232,24 @@ def test_platform_refuses_an_empty_authorized_keys(tmp: Path) -> None:
         deploy_platform.Platform(server, [], root=tmp).keys()
 
 
+def test_platform_dry_run_with_encrypted_secrets(tmp: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """CI checks out the secrets as ciphertext: the dry run uses placeholders, a real run refuses."""
+    for name in ("compose.yml", "postgresql.conf", "pg_hba.conf", "create-project.sql", "backup.sh"):
+        (tmp / "postgres").mkdir(exist_ok=True)
+        shutil.copy(ROOT / "postgres" / name, tmp / "postgres" / name)
+    shutil.copytree(ROOT / "edge", tmp / "edge")
+    for relative in ("postgres.env", "projects/dndsheet.env", "terraform/terraform.tfvars"):
+        path = tmp / "secrets" / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(MAGIC + b"ciphertext")
+    projects = deploy_platform.load_projects(ROOT / "projects")
+    dry = deploy_platform.Server("server", "root", "22", Path("key"), dry_run=True)
+    deploy_platform.Platform(dry, projects, root=tmp).deploy(("postgres", "databases", "edge"))
+    assert "secrets/terraform/terraform.tfvars (encrypted: placeholder used)" in capsys.readouterr().out
+    with pytest.raises(DeployError, match="encrypted"):
+        deploy_platform.Platform(FakeServer(), projects, root=tmp).edge()
+
+
 def test_platform_dry_run_cli(capsys: pytest.CaptureFixture[str]) -> None:
     assert deploy_platform.main(["--dry-run"]) == 0
     assert "would run: cd /opt/pg && docker compose up -d" in capsys.readouterr().out
