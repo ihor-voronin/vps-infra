@@ -136,6 +136,9 @@ services:
     volumes:
       - /opt/dndsheet/var:/app/var   # SQLite until the cutover, kept 30 days after it
     mem_limit: 768m                  # WeasyPrint peaks; swap absorbs the rest
+    logging:                         # rotated: at most 3 × 10 MB, like every container here
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
     networks: [edge, pg]
     restart: unless-stopped
 networks:
