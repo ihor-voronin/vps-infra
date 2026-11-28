@@ -185,7 +185,7 @@ When a file changes (a new CI job), edit the existing ruleset to match.
 ## 6. Adding a project
 
 1. In the project: generate a deploy key (`ssh-keygen -t ed25519 -C <slug>-deploy -f
-   deploy/secrets/ssh/id_ed25519`).
+   deploy/secrets/ssh/deploy_ed25519`).
 2. Here, in a PR: `projects/<slug>.toml` (slug, domain, `database = true`, `deploy_key` =
    the public half). If it has a database, run `new_project_secrets.py`. Merge, run
    `terraform apply` (the DNS record), then the platform deploy (database, roles, key).
@@ -218,5 +218,5 @@ About an hour of wiring once the platform exists.
 | 5 | **Done 2026-11-28** (`/opt/pg/data` belongs to uid 70, fixed in the bootstrap). PostgreSQL: `secrets/postgres.env`, `new_project_secrets.py dndsheet`, platform deploy. dnd-sheet's `project.toml` gets `migrate`; the app still runs on SQLite (`database.env` isn't in its `env_file` yet) | none | 2 h |
 | 6 | Backups: `backup.env` (R2 token, ping URL), cron; a restore check | none | 2–3 h |
 | 7 | **Done 2026-11-28** (16:42–16:43 UTC, about a minute down; rehearsed first on a live snapshot). Data cutover (dnd-sheet docs/database.md § 4): `database.env` into the app's `env_file`, copy and verify, deploy | ~5 min | 1 h |
-| 8 | Remove from dnd-sheet what moved: `deploy/terraform`, `deploy/postgres`, `cloudflare.env`, `racknerd.env`, the old key | none | 1 h |
+| 8 | **Done 2026-11-28.** Also gone from the server: dnd-sheet's old `Caddyfile`, network `dndsheet_default`, volumes `dndsheet_caddy-*`. Remove from dnd-sheet what moved: `deploy/terraform`, `deploy/postgres`, `cloudflare.env`, `racknerd.env`, the old key | none | 1 h |
 | | **Total** | | **≈ 2 days** |
