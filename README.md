@@ -20,9 +20,13 @@ projects deploy, step by step: **[docs/deploys.md](docs/deploys.md)**. The datab
 migrations, cutover, rollback):
 [dnd-sheet/docs/database.md](https://github.com/ihor-voronin/dnd-sheet/blob/main/docs/database.md).
 
-**Status (2026-11-28):** a skeleton. Nothing from here runs on the server yet: today's
-server is still set up by dnd-sheet's `deploy/terraform`. git-crypt isn't initialized yet,
-so `secrets/` is empty. The checks in CI and `tests/` run locally.
+**Status (2026-11-28):** a skeleton, not applied. git-crypt is on (the owner's GPG key), and
+`secrets/` holds what moved from dnd-sheet: the SSH key, the Cloudflare and RackNerd
+credentials, and the Terraform vars and state. `terraform plan` here shows the expected
+diff: the DNS record is renamed by the `moved` block (only its comment changes) and the
+bootstrap reruns. **From now on Terraform runs only from this repository.** Applying
+dnd-sheet's `deploy/terraform` with its old copy of the state would fight this one. Nothing
+from here has been applied or deployed yet.
 
 ## Layout
 
@@ -56,8 +60,9 @@ python -m pytest tests -q                          # deploy scripts
 1. Create `ihor-voronin/vps-infra` (public) on GitHub, **empty** (no README, licence or
    .gitignore). Push this local repository's `main` once: it's the initial commit, so there's
    nothing to review it against. From then on, work through PRs.
-2. `git-crypt init` and `git-crypt add-gpg-user <your key>`. Then add the `GIT_CRYPT_KEY`
-   Actions secret (`git-crypt export-key` → base64), as in dnd-sheet's docs/ci.md.
+2. ~~`git-crypt init`, `add-gpg-user`~~ (done). Add the `GIT_CRYPT_KEY` Actions secret:
+   the base64 of `git-crypt export-key` (exported once to `local/`, which is gitignored),
+   as in dnd-sheet's docs/ci.md. Then delete the local copy.
 3. Protect `main` (PRs, required CI). Tag `v1` once the first project deploys through
    `deploy-app.yml`.
-4. Move the secrets from dnd-sheet (docs/platform.md § 8, step 1).
+4. ~~Move the secrets from dnd-sheet~~ (done, docs/platform.md § 8, step 1).
