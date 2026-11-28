@@ -53,8 +53,9 @@ python -m pytest tests -q                          # deploy scripts
 
 ## First setup of this repository (owner)
 
-1. Create the empty repository `ihor-voronin/vps-infra` (public) on GitHub with a README, so
-   `main` exists. Push this skeleton as a branch and merge it through a PR.
+1. Create `ihor-voronin/vps-infra` (public) on GitHub, **empty** (no README, licence or
+   .gitignore). Push this local repository's `main` once: it's the initial commit, so there's
+   nothing to review it against. From then on, work through PRs.
 2. `git-crypt init` and `git-crypt add-gpg-user <your key>`. Then add the `GIT_CRYPT_KEY`
    Actions secret (`git-crypt export-key` → base64), as in dnd-sheet's docs/ci.md.
 3. Protect `main` (PRs, required CI). Tag `v1` once the first project deploys through
