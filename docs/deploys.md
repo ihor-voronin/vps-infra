@@ -95,8 +95,8 @@ fast instead of queueing every request behind its lock.
   otherwise. A newer migration in the database than in the image is fine (a rollback).
 - Tested in dnd-sheet's CI against a `postgres:18.x` service: each test migrates a fresh
   schema.
-- Until the data cutover, the app runs on SQLite and the migrations already run on deploy
-  against the (empty) PostgreSQL database. On cutover day the schema is already there.
+- The migrations ran on deploy before the data cutover too, so on cutover day
+  (2026-11-28) the schema was already there. The app has run on PostgreSQL since.
 
 ## 2. Deploying dnd-sheet (after the move, docs/platform.md § 8)
 
@@ -134,7 +134,7 @@ services:
       DNDSHEET_CONTENT_DIR: /app/content
       DNDSHEET_SPA_DIST: /app/frontend/dist
     volumes:
-      - /opt/dndsheet/var:/app/var   # SQLite until the cutover, kept 30 days after it
+      - /opt/dndsheet/var:/app/var   # DNDSHEET_DATA_DIR (no SQLite since the cutover)
     mem_limit: 768m                  # WeasyPrint peaks; swap absorbs the rest
     logging:                         # rotated: at most 3 × 10 MB, like every container here
       driver: json-file
