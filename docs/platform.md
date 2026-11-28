@@ -215,8 +215,8 @@ About an hour of wiring once the platform exists.
 | 2 | **Done 2026-11-28.** `terraform apply` (the new bootstrap is idempotent: it adds `/opt/edge`, `/opt/pg`, keeps everything else) | none | 0.5 h |
 | 3 | **Done 2026-11-28** (~5 s down, the certificate moved with the volume). Edge: copy the `dndsheet_caddy-data` volume into `edge-caddy-data` (certificates move with it). Stop dnd-sheet's Caddy, `deploy_platform.py` starts the edge one with `sites/dndsheet.caddy` | ~10 s | 2 h |
 | 4 | **Done 2026-11-28** on the server; dnd-sheet's PR and the `v1` tag finish it. dnd-sheet: `deploy/compose.yml` without Caddy, on `edge`; `site.caddy`, `project.toml`, a new deploy key; `deploy.yml` → `deploy-app.yml@v1`. Old key removed from `authorized_keys` | ~5 s | 2–3 h |
-| 5 | PostgreSQL: `secrets/postgres.env`, `new_project_secrets.py dndsheet`, platform deploy. dnd-sheet's `project.toml` gets `migrate`; the app still runs on SQLite (`database.env` isn't in its `env_file` yet) | none | 2 h |
+| 5 | **Done 2026-11-28** (`/opt/pg/data` belongs to uid 70, fixed in the bootstrap). PostgreSQL: `secrets/postgres.env`, `new_project_secrets.py dndsheet`, platform deploy. dnd-sheet's `project.toml` gets `migrate`; the app still runs on SQLite (`database.env` isn't in its `env_file` yet) | none | 2 h |
 | 6 | Backups: `backup.env` (R2 token, ping URL), cron; a restore check | none | 2–3 h |
-| 7 | Data cutover (dnd-sheet docs/database.md § 4): `database.env` into the app's `env_file`, copy and verify, deploy | ~5 min | 1 h |
+| 7 | **Done 2026-11-28** (16:42–16:43 UTC, about a minute down; rehearsed first on a live snapshot). Data cutover (dnd-sheet docs/database.md § 4): `database.env` into the app's `env_file`, copy and verify, deploy | ~5 min | 1 h |
 | 8 | Remove from dnd-sheet what moved: `deploy/terraform`, `deploy/postgres`, `cloudflare.env`, `racknerd.env`, the old key | none | 1 h |
 | | **Total** | | **≈ 2 days** |
