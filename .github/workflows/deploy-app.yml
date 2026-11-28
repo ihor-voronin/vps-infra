@@ -12,6 +12,9 @@
 # It runs in the calling project's repository: checks it out, unlocks its git-crypt secrets
 # (and any encrypted content its image needs), builds the image, then runs this repository's
 # scripts/deploy_app.py at `platform-ref` against the project's deploy/project.toml.
+#
+# With `action: rollback` (a project's Rollback button) it builds nothing and uploads
+# nothing: the running release and the previous one swap places on the server.
 name: Deploy app
 
 on:
@@ -37,6 +40,10 @@ on:
         description: "Shown on the deployment in GitHub."
         type: string
         default: ""
+      action:
+        description: "deploy (build and ship) or rollback (swap with the previous release)."
+        type: string
+        default: deploy
     secrets:
       GIT_CRYPT_KEY:
         required: true
@@ -74,13 +81,16 @@ jobs:
           rm -f "$RUNNER_TEMP/git-crypt.key"
 
       - name: Image name from the project file
+        if: inputs.action != 'rollback'
         id: project
         run: |
           image=$(python3 -c "import tomllib; print(tomllib.load(open('${{ inputs.project }}', 'rb'))['image'])")
           echo "image=$image" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@v4
+        if: inputs.action != 'rollback'
       - name: Build image
+        if: inputs.action != 'rollback'
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -91,4 +101,8 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Deploy
+        if: inputs.action != 'rollback'
         run: python3 .vps-infra/scripts/deploy_app.py --project "${{ inputs.project }}"
+      - name: Roll back
+        if: inputs.action == 'rollback'
+        run: python3 .vps-infra/scripts/deploy_app.py --project "${{ inputs.project }}" --rollback

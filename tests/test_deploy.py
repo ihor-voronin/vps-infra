@@ -198,6 +198,41 @@ def test_first_deploy_has_nothing_to_roll_back_to() -> None:
     assert "run docker tag example:previous example:local" not in server.log
 
 
+def test_rollback_button_swaps_the_running_and_previous_releases() -> None:
+    server = FakeServer({"then echo yes": "yes", "docker image inspect": "kept", "Health.Status": "healthy"})
+    _app(server).rollback()
+    log = server.log
+    aside = next(i for i, e in enumerate(log) if e.startswith("run rm -rf /opt/example/current"))
+    restore = log.index("run docker tag example:previous example:local")
+    rotate = next(i for i, e in enumerate(log) if e.startswith("run rm -rf /opt/example/previous && mv"))
+    assert aside < restore < rotate
+    assert "docker tag example:local example:current" in log[aside]
+    assert "docker tag example:current example:previous" in log[rotate]
+    assert not any(e.startswith(("put ", "write ")) for e in log), "a rollback uploads nothing"
+
+
+def test_rollback_button_without_a_previous_release() -> None:
+    server = FakeServer({"then echo yes": ""})
+    with pytest.raises(DeployError, match="nothing to roll back to"):
+        _app(server).rollback()
+    assert len(server.log) == 1
+
+
+def test_rollback_button_to_an_unhealthy_release_keeps_the_current_one() -> None:
+    server = FakeServer({"then echo yes": "yes", "docker image inspect": "kept", "Health.Status": "unhealthy"})
+    with pytest.raises(DeployError, match="restore /opt/example/current/"):
+        _app(server).rollback()
+    assert not any(e.startswith("run rm -rf /opt/example/previous && mv") for e in server.log)
+
+
+def test_rollback_dry_run_cli(capsys: pytest.CaptureFixture[str]) -> None:
+    args = ["--root", str(FIXTURE_APP), "--project", "deploy/project.toml", "--dry-run", "--rollback"]
+    assert deploy_app.main(args) == 0
+    out = capsys.readouterr().out
+    assert "would run: docker tag example:previous example:local" in out
+    assert "docker save" not in out
+
+
 def test_previous_image_tag() -> None:
     project = deploy_app.load_project(FIXTURE_APP / "deploy" / "project.toml", FIXTURE_APP)
     for image, previous in (

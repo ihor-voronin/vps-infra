@@ -1,14 +1,18 @@
 # The platform deploy (scripts/deploy_platform.py), by hand from main: Postgres, project
 # databases, the edge Caddy, deploy keys, backups. Rare, so it never runs on its own.
-# Terraform (bootstrap, DNS) stays on the owner's machine: scripts/terraform.py.
+# Actions → Deploy platform → Run workflow: pick the step (or all), untick dry-run to apply.
+# Terraform (bootstrap, DNS) is applied on the owner's machine (scripts/terraform.py); its
+# plan has its own button (terraform-plan.yml).
 name: Deploy platform
 
 on:
   workflow_dispatch:
     inputs:
       steps:
-        description: "Comma-separated subset of: postgres,databases,edge,keys,cron"
-        default: "postgres,databases,edge,keys,cron"
+        description: "What to deploy"
+        type: choice
+        options: [all, edge, keys, postgres, databases, cron]
+        default: all
       dry-run:
         description: "Only print what would change"
         type: boolean
@@ -43,6 +47,7 @@ jobs:
           STEPS: ${{ inputs.steps }}
           DRY_RUN: ${{ inputs.dry-run }}
         run: |
+          if [ "$STEPS" = "all" ]; then STEPS="postgres,databases,edge,keys,cron"; fi
           args=(--steps "$STEPS")
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
           python3 scripts/deploy_platform.py "${args[@]}"

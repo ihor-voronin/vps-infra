@@ -1,0 +1,56 @@
+# What Terraform would change (bootstrap, DNS), without changing anything: Actions →
+# Terraform plan → Run workflow. The plan lands in the run's summary.
+#
+# There's deliberately no apply button: the state lives in git (secrets/terraform, git-crypt),
+# and after an apply it must be committed through a PR into the protected main. Apply on the
+# owner's machine: python scripts/terraform.py apply, then commit secrets/terraform.
+name: Terraform plan
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+      - name: Unlock secrets (git-crypt)
+        env:
+          GIT_CRYPT_KEY: ${{ secrets.GIT_CRYPT_KEY }}
+        run: |
+          if [ -z "$GIT_CRYPT_KEY" ]; then echo "::error::The GIT_CRYPT_KEY secret is missing"; exit 1; fi
+          sudo apt-get install -y --no-install-recommends git-crypt
+          echo "$GIT_CRYPT_KEY" | base64 -d > "$RUNNER_TEMP/git-crypt.key"
+          git-crypt unlock "$RUNNER_TEMP/git-crypt.key"
+          rm -f "$RUNNER_TEMP/git-crypt.key"
+          chmod 600 secrets/ssh/id_ed25519
+      - name: Plan
+        # The repository is public, and so are its run logs: the full plan (IPs, zone ids) stays
+        # in the runner, only resource addresses and the summary line go to the summary.
+        run: |
+          python3 scripts/terraform.py plan -input=false -no-color -lock=false -detailed-exitcode >plan.txt 2>&1 \
+            && code=0 || code=$?
+          {
+            echo "## Terraform plan"
+            case $code in
+              0) echo "**No changes**: the server and DNS match the configuration." ;;
+              2) echo "**Changes pending**: apply them from the owner's machine (scripts/terraform.py apply)." ;;
+              *) echo "**The plan failed** (exit $code)." ;;
+            esac
+            echo
+            echo '```'
+            grep -E '^  # |^Plan:|^No changes|Error' plan.txt || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" = 1 ]; then exit 1; fi

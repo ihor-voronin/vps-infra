@@ -51,7 +51,13 @@ the previous version isn't healthy either, or that a first deploy has nothing to
 | the new app doesn't become healthy | rollback: the previous image runs again. The schema stays migrated (nothing is undone), which is why migrations must stay compatible with the previous version (below) |
 | `caddy validate` | the previous site file is put back, then the rollback. Every site keeps working |
 
-By hand, the same rollback is (the deploy left `previous/` and the `:previous` image):
+A release that deployed fine but turns out wrong goes back with the project's **Rollback**
+button (its `rollback.yml`, `deploy-app.yml` with `action: rollback`, or
+`deploy_app.py --rollback`). Nothing is built or uploaded: the running release and the
+previous one swap places, so pressing it again goes forward. Migrations aren't undone.
+
+Without the button, the same rollback by hand is (the deploy left `previous/` and the
+`:previous` image):
 
 ```sh
 cd /opt/<slug> && cp -p previous/compose.yml previous/IMAGE_ID previous/.env . \
