@@ -164,6 +164,20 @@ secrets-encrypted); `terraform validate`; `caddy validate` of the edge Caddyfile
 site files from `tests/fixtures/sites/`; `tests/postgres_isolation.sh` (real configs, two
 provisioned projects, every privilege check); and `pytest tests` for the deploy scripts.
 
+### Rules: only the owner merges
+
+Three rulesets in `.github/rulesets/`, the same model as dnd-sheet's (its docs/ci.md,
+"Rules for main"). GitHub applies all of them, and a bypass in one doesn't lift another.
+
+| Ruleset | What it does |
+| --- | --- |
+| `main.json` | main changes only through a PR; required checks `pre-commit`, `terraform`, `caddy`, `postgres`, `scripts`; the branch up to date with main; conversations resolved; squash only, linear history; no force-push or deletion. Nobody bypasses it, the owner included |
+| `main-merge.json` | blocks every update of main; the only bypass is the Repository admin role, and only through a PR. In a personal repository the owner is the only admin, so only the owner merges, and only a PR that passed `main.json` |
+| `release-tags.json` | only the admin creates, moves or deletes `v*` tags. Every project runs `deploy-app.yml@v1` with its own secrets, so whoever can move `v1` can run code with them |
+
+To apply them: Settings → Rules → Rulesets → New ruleset → Import a ruleset, once per file.
+When a file changes (a new CI job), edit the existing ruleset to match.
+
 ## 6. Adding a project
 
 1. In the project: generate a deploy key (`ssh-keygen -t ed25519 -C <slug>-deploy -f

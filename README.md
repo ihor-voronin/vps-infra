@@ -63,6 +63,8 @@ python -m pytest tests -q                          # deploy scripts
 2. ~~`git-crypt init`, `add-gpg-user`~~ (done). Add the `GIT_CRYPT_KEY` Actions secret:
    the base64 of `git-crypt export-key` (exported once to `local/`, which is gitignored),
    as in dnd-sheet's docs/ci.md. Then delete the local copy.
-3. Protect `main` (PRs, required CI). Tag `v1` once the first project deploys through
-   `deploy-app.yml`.
+3. Import the three rulesets from `.github/rulesets/` (Settings → Rules → Rulesets → New
+   ruleset → Import a ruleset): only the owner merges into `main` and moves `v*` tags
+   ([docs/platform.md § 5](docs/platform.md#rules-only-the-owner-merges)). Tag `v1` once the
+   first project deploys through `deploy-app.yml`.
 4. ~~Move the secrets from dnd-sheet~~ (done, docs/platform.md § 8, step 1).
