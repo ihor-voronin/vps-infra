@@ -47,9 +47,12 @@ ufw allow 80/tcp
 ufw allow 443/tcp
 ufw --force enable
 
-# Platform folders (filled by scripts/deploy_platform.py). Postgres chowns its data itself.
+# Platform folders (filled by scripts/deploy_platform.py).
 install -d -m 0755 /opt/edge /opt/edge/sites
-install -d -m 0700 /opt/pg /opt/pg/data /opt/pg/backups
+install -d -m 0700 /opt/pg /opt/pg/backups
+# The data folder belongs to the image's postgres user (uid 70 in postgres:*-alpine): the
+# entrypoint drops to it and must be able to enter the mount to create 18/docker.
+install -d -m 0700 -o 70 -g 70 /opt/pg/data
 
 # TEMPORARY, until dnd-sheet moves its data to PostgreSQL (docs/platform.md § 8, step 7):
 # the folders of its SQLite database and its daily SQLite backup, kept for 14 days.
