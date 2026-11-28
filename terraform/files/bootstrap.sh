@@ -54,20 +54,11 @@ install -d -m 0700 /opt/pg /opt/pg/backups
 # entrypoint drops to it and must be able to enter the mount to create 18/docker.
 install -d -m 0700 -o 70 -g 70 /opt/pg/data
 
-# TEMPORARY, until dnd-sheet moves its data to PostgreSQL (docs/platform.md § 8, step 7):
-# the folders of its SQLite database and its daily SQLite backup, kept for 14 days.
-# The container runs as a user with uid 10001.
-install -d -m 0755 /opt/dndsheet /opt/dndsheet/backups
+# dnd-sheet's data folder, mounted into its container (uid 10001) as DNDSHEET_DATA_DIR. Its
+# data lives in PostgreSQL since 2026-11-28; the SQLite file and its daily backup are gone.
+install -d -m 0755 /opt/dndsheet
 install -d -m 0755 -o 10001 -g 10001 /opt/dndsheet/var
-cat >/etc/cron.daily/dndsheet-backup <<'CRON'
-#!/bin/sh
-set -e
-DB=/opt/dndsheet/var/dndsheet.sqlite3
-[ -f "$DB" ] || exit 0
-sqlite3 "$DB" ".backup '/opt/dndsheet/backups/dndsheet-$(date +%F).sqlite3'"
-find /opt/dndsheet/backups -name 'dndsheet-*.sqlite3' -mtime +14 -delete
-CRON
-chmod 0755 /etc/cron.daily/dndsheet-backup
+rm -f /etc/cron.daily/dndsheet-backup
 
 # Key-only SSH sign-in. Terraform has just logged in with the key, so the key works.
 if [ "$DISABLE_PASSWORD_LOGIN" = "true" ]; then
