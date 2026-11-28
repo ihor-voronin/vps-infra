@@ -151,6 +151,9 @@ project's git-crypt key, so the image may contain encrypted content) and runs
    invalid file is removed again, and Caddy keeps serving the old config for every site.
 7. Waits for the container to be healthy and for the public health URL.
 
+If any of steps 2–7 fails, it rolls back to what ran before (the `:previous` image and
+`/opt/<slug>/previous/`, set aside right after step 1): [deploys.md § 1](deploys.md#what-a-failure-does).
+
 `concurrency: deploy-<slug>` per project. Two projects may deploy at the same time: their
 files don't overlap, Caddy serializes reloads, and migrations lock per database.
 
