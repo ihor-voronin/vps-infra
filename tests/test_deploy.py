@@ -366,9 +366,10 @@ def test_platform_deploy_uses_the_committed_secrets(tmp: Path) -> None:
     (tmp / "secrets" / "projects").mkdir(parents=True)
     (tmp / "secrets" / "terraform").mkdir()
     (tmp / "secrets" / "postgres.env").write_text("POSTGRES_PASSWORD=super\n", encoding="utf-8")
-    (tmp / "secrets" / "projects" / "dndsheet.env").write_text(
-        f"OWNER_PASSWORD={'o' * 32}\nAPP_PASSWORD={'a' * 32}\n", encoding="utf-8"
-    )
+    for project in (tmp / "projects").glob("*.toml"):  # every project with a database needs its passwords
+        (tmp / "secrets" / "projects" / f"{project.stem}.env").write_text(
+            f"OWNER_PASSWORD={'o' * 32}\nAPP_PASSWORD={'a' * 32}\n", encoding="utf-8"
+        )
     (tmp / "secrets" / "terraform" / "terraform.tfvars").write_text('server_ip = "203.0.113.10"\n', encoding="utf-8")
     server = FakeServer({"Health.Status": "healthy", "authorized_keys": "ssh-ed25519 AAAAplatform root\n"})
     projects = deploy_platform.load_projects(tmp / "projects")
