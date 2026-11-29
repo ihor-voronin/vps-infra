@@ -1,0 +1,10 @@
+# id.voronin.app (single sign-on, ZITADEL): https://github.com/ihor-voronin/voronin.app.id
+slug = "id"
+domain = "id.voronin.app"
+# A database and two roles on the shared PostgreSQL (id, id_app); passwords in
+# secrets/projects/id.env (scripts/new_project_secrets.py). ZITADEL's own schemas get the app
+# role's data rights from the project's migrate step (voronin.app.id src/id_bridge/grants.sql).
+database = true
+# The public half of the project's own deploy key; the private half is voronin.app.id's
+# deploy/secrets/ssh/deploy_ed25519 (git-crypt).
+deploy_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFWzzJ4Rbf+mBaC9bfFLhxasMzpiK2xz1wGX5b+I2RI0 id-deploy-2026-11"

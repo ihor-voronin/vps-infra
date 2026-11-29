@@ -128,7 +128,7 @@ def test_missing_platform_stops_before_anything_changes() -> None:
 def test_project_without_migrations_needs_only_edge() -> None:
     server = FakeServer(_platform_ready())
     app = _app(server)
-    app.project = dataclasses.replace(app.project, migrate=(), migrate_env=None)
+    app.project = dataclasses.replace(app.project, migrate=(), migrate_env=())
     app.deploy()
     assert "run docker network inspect edge >/dev/null 2>&1 && echo ok" in server.log
     assert not any("pg_database" in entry or "--network pg" in entry for entry in server.log)
@@ -138,6 +138,56 @@ def test_missing_database_names_the_fix() -> None:
     server = FakeServer({"docker network inspect": "ok", "pg_database": ""})
     with pytest.raises(DeployError, match=r"projects/example\.toml"):
         _app(server).deploy()
+
+
+def test_migrate_env_files_are_concatenated() -> None:
+    server = FakeServer(_platform_ready())
+    app = _app(server)
+    secrets = FIXTURE_APP / "deploy" / "secrets"
+    app.project = dataclasses.replace(app.project, migrate_env=(secrets / "migrate.env", secrets / "prod.env"))
+    app.migrate()
+    assert server.files["/tmp/example-migrate.env"] == (
+        "EXAMPLE_DATABASE_URL=fixture-owner-url\nEXAMPLE_MODE=fixture\n",
+        "600",
+    )
+    assert "run rm -f /tmp/example-migrate.env" in server.log
+
+
+def test_migrate_state_mounts_a_private_folder() -> None:
+    server = FakeServer(_platform_ready())
+    app = _app(server)
+    app.project = dataclasses.replace(app.project, migrate_state=True)
+    app.migrate()
+    assert "run mkdir -p /opt/example/state && chmod 700 /opt/example/state" in server.log
+    assert (
+        "run docker run --rm --network pg --user 0 -v /opt/example/state:/state"
+        " --env-file /tmp/example-migrate.env example:local python -m example.db migrate"
+    ) in server.log
+
+
+def test_no_state_folder_by_default() -> None:
+    server = FakeServer(_platform_ready())
+    _app(server).migrate()
+    assert not any("/state" in entry for entry in server.log)
+
+
+def test_migrate_options_load(tmp: Path) -> None:
+    file = tmp / "project.toml"
+    base = 'slug = "ok"\nimage = "x"\ncompose = "c"\nsite = "s"\ncontainer = "c"\nhealth_url = "u"\nmigrate = ["m"]\n'
+    file.write_text(base + 'migrate_env = "a.env"\n', encoding="utf-8")
+    project = deploy_app.load_project(file, tmp)
+    assert project.migrate_env == (tmp / "a.env",)
+    assert project.migrate_state is False
+    file.write_text(base + 'migrate_env = ["a.env", "b.env"]\nmigrate_state = true\n', encoding="utf-8")
+    project = deploy_app.load_project(file, tmp)
+    assert project.migrate_env == (tmp / "a.env", tmp / "b.env")
+    assert project.migrate_state is True
+    file.write_text(base + "migrate_env = []\n", encoding="utf-8")
+    with pytest.raises(DeployError, match="migrate_env"):
+        deploy_app.load_project(file, tmp)
+    file.write_text(base + 'migrate_env = "a.env"\nmigrate_state = "yes"\n', encoding="utf-8")
+    with pytest.raises(DeployError, match="migrate_state"):
+        deploy_app.load_project(file, tmp)
 
 
 def test_failed_migration_keeps_the_old_app_and_removes_the_env_file() -> None:
@@ -316,9 +366,10 @@ def test_platform_deploy_uses_the_committed_secrets(tmp: Path) -> None:
     (tmp / "secrets" / "projects").mkdir(parents=True)
     (tmp / "secrets" / "terraform").mkdir()
     (tmp / "secrets" / "postgres.env").write_text("POSTGRES_PASSWORD=super\n", encoding="utf-8")
-    (tmp / "secrets" / "projects" / "dndsheet.env").write_text(
-        f"OWNER_PASSWORD={'o' * 32}\nAPP_PASSWORD={'a' * 32}\n", encoding="utf-8"
-    )
+    for project in (tmp / "projects").glob("*.toml"):  # every project with a database needs its passwords
+        (tmp / "secrets" / "projects" / f"{project.stem}.env").write_text(
+            f"OWNER_PASSWORD={'o' * 32}\nAPP_PASSWORD={'a' * 32}\n", encoding="utf-8"
+        )
     (tmp / "secrets" / "terraform" / "terraform.tfvars").write_text('server_ip = "203.0.113.10"\n', encoding="utf-8")
     server = FakeServer({"Health.Status": "healthy", "authorized_keys": "ssh-ed25519 AAAAplatform root\n"})
     projects = deploy_platform.load_projects(tmp / "projects")
