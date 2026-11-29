@@ -205,6 +205,16 @@ changes from project to project is only the data in those files:
 | networks | `edge`, `pg` | `edge`, `pg` | `edge` only |
 | `projects/<slug>.toml` | `database = true` | `database = true` | `database = false` |
 
+Two options of `project.toml` for projects whose migration needs more than the owner's URL
+(voronin.app.id runs `zitadel init schema` and `zitadel setup` there):
+
+- **`migrate_env` may be a list.** The files are concatenated in order into the one env file
+  the migrate container gets (and that is deleted right after). The owner's URL keeps its own
+  file, written by `new_project_secrets.py`, so a `--rotate` can't lose the other values.
+- **`migrate_state = true`** mounts `/opt/<slug>/state` (created with mode 700) at `/state` in
+  the migrate container, which then runs as root. It's for what the migration writes once and
+  the app reads later (ZITADEL's first PATs). A rollback leaves the folder alone.
+
 The life of a new project, end to end:
 
 1. **Once, in vps-infra** (a PR): add `projects/notes.toml` (domain, `database = true`, the

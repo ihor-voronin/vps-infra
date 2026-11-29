@@ -49,6 +49,20 @@ each project (dnd-sheet, …)
 - **One slug everywhere:** the database, the roles (`<slug>`, `<slug>_app`), `/opt/<slug>`,
   the compose project, the container prefix and the site file. The domain is usually
   `<slug>.voronin.app`; dnd-sheet keeps `dnd.voronin.app`.
+- **Names of new projects** (owner decision 2026-11-29). One short name is the subdomain and
+  the slug, and the repository carries the domain with a `voronin.app.` prefix:
+
+  | What | Rule | id.voronin.app |
+  | --- | --- | --- |
+  | Repository, local folder | `voronin.app.<name>` | `ihor-voronin/voronin.app.id` |
+  | Domain | `<name>.voronin.app` | `id.voronin.app` |
+  | Slug (`projects/<slug>.toml`, database, roles, `/opt`, compose) | `<name>` | `id`, roles `id` / `id_app` |
+  | Containers | `<slug>-<role>` | `id-zitadel`, `id-login`, `id-bridge` |
+  | Env variables | `<SLUG>_…` | `ID_…` |
+  | Telegram bot | `@voronin_<slug>_bot`, shown as «<Назва> · voronin.app» | `@voronin_id_bot` |
+
+  Exceptions, kept as they are: `dnd-sheet` (slug `dndsheet`, domain `dnd.voronin.app`) and
+  this repository, `vps-infra`.
 - **Shared code is versioned, not copied.** Projects call `deploy-app.yml@v1`, and that
   workflow checks out `scripts/deploy_app.py` at the same tag. A fix lands here once, and a
   project picks it up when it moves its tag.
