@@ -53,7 +53,11 @@ class AppProject:
     ssh_key: Path
     files: dict[str, Path] = field(default_factory=dict)
     migrate: tuple[str, ...] = ()
-    migrate_env: Path | None = None
+    # One or more env files, concatenated in this order into the migrate container's env file.
+    migrate_env: tuple[Path, ...] = ()
+    # Mount /opt/<slug>/state (mode 700) at /state in the migrate container, as root: for what
+    # the migration writes once and the app reads later (voronin.app.id: ZITADEL's first PATs).
+    migrate_state: bool = False
 
     @property
     def home(self) -> str:
@@ -80,8 +84,13 @@ def load_project(path: Path, root: Path) -> AppProject:
     if missing:
         raise DeployError(f"{path}: missing {', '.join(missing)}")
     migrate = tuple(str(part) for part in data.get("migrate", ()))
-    if migrate and not data.get("migrate_env"):
+    raw_env = data.get("migrate_env") or ()
+    migrate_env = tuple(root / str(item) for item in ([raw_env] if isinstance(raw_env, str) else raw_env))
+    if migrate and not migrate_env:
         raise DeployError(f"{path}: `migrate` needs `migrate_env` (the owner role's URL)")
+    migrate_state = data.get("migrate_state", False)
+    if not isinstance(migrate_state, bool):
+        raise DeployError(f"{path}: `migrate_state` is true or false")
     files = {str(name): root / str(local) for name, local in dict(data.get("files", {})).items()}
     for name in files:
         if "/" in name or name in {"compose.yml", "IMAGE_ID"}:
@@ -97,7 +106,8 @@ def load_project(path: Path, root: Path) -> AppProject:
         ssh_key=root / str(data.get("ssh_key", "deploy/secrets/ssh/id_ed25519")),
         files=files,
         migrate=migrate,
-        migrate_env=root / str(data["migrate_env"]) if data.get("migrate_env") else None,
+        migrate_env=migrate_env,
+        migrate_state=migrate_state,
     )
 
 
@@ -217,16 +227,25 @@ class AppDeploy:
 
     # 4 -------------------------------------------------------------------------------
     def migrate(self) -> None:
-        if not self.project.migrate or self.project.migrate_env is None:
+        if not self.project.migrate or not self.project.migrate_env:
             return
-        ensure_plaintext(self.project.migrate_env)
+        parts = []
+        for local in self.project.migrate_env:
+            ensure_plaintext(local)
+            text = local.read_text(encoding="utf-8")
+            parts.append(text if text.endswith("\n") or not text else text + "\n")
         env = f"/tmp/{self.project.slug}-migrate.env"
-        self.server.write(env, self.project.migrate_env.read_text(encoding="utf-8"), mode="600")
+        self.server.write(env, "".join(parts), mode="600")
+        state = ""
+        if self.project.migrate_state:
+            folder = f"{self.project.home}/state"
+            self.server.run(f"mkdir -p {folder} && chmod 700 {folder}")
+            state = f" --user 0 -v {folder}:/state"
         command = shlex.join(self.project.migrate)
         log(f"migrations: {command}")
         try:
             self.server.run(
-                f"docker run --rm --network pg --env-file {env} {shlex.quote(self.project.image)} {command}"
+                f"docker run --rm --network pg{state} --env-file {env} {shlex.quote(self.project.image)} {command}"
             )
         finally:
             self.server.run(f"rm -f {env}", check=False)
