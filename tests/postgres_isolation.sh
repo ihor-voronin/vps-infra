@@ -37,17 +37,18 @@ for _ in $(seq 60); do
 done
 sleep 2
 
-provision() { # slug owner_password app_password
+provision() { # slug owner_password app_password [pg_monitor on|off]
   {
     printf '\\set project %s\n\\set owner_password '"'"'%s'"'"'\n\\set app_password '"'"'%s'"'"'\n' "$1" "$2" "$3"
+    if [ -n "${4:-}" ]; then printf '\\set pg_monitor %s\n' "$4"; fi
     cat postgres/create-project.sql
   } | docker exec -i "$PG" psql -U postgres -v ON_ERROR_STOP=1 -q -f - >/dev/null
 }
 
 A_OWNER=$(password) A_APP=$(password) B_OWNER=$(password) B_APP=$(password)
 provision alpha "$A_OWNER" "$A_APP"
-provision beta "$B_OWNER" "$B_APP"
-provision alpha "$A_OWNER" "$A_APP" # idempotent: a rerun changes nothing and doesn't fail
+provision beta "$B_OWNER" "$B_APP" on # a monitoring project (projects/stats.toml)
+provision alpha "$A_OWNER" "$A_APP"   # idempotent: a rerun changes nothing and doesn't fail
 
 sql() { # url statement → exit status of psql from a client container on the same network
   docker run --rm --network "$NET" "$IMAGE" psql "$1" -v ON_ERROR_STOP=1 -qAtc "$2" >/dev/null 2>&1
@@ -90,6 +91,13 @@ expect deny "wrong password" "$(url alpha_app wrong alpha)" "SELECT 1"
 expect deny "owner creates a role" "$A_O" "CREATE ROLE intruder"
 expect deny "owner creates a database" "$A_O" "CREATE DATABASE other"
 expect deny "owner reads beta's data" "$(url alpha "$A_OWNER" beta)" "SELECT 1"
+MONITOR="DO \$\$ BEGIN IF NOT pg_has_role(current_user, 'pg_monitor', 'MEMBER') THEN RAISE 'no'; END IF; END \$\$"
+expect deny "an ordinary app role isn't pg_monitor" "$A_A" "$MONITOR"
+expect allow "a monitoring app role is pg_monitor" "$B_A" "$MONITOR"
+expect allow "and sees other databases' sizes" "$B_A" "SELECT pg_database_size('alpha')"
+expect deny "but still can't open their data" "$(url beta_app "$B_APP" alpha)" "SELECT 1"
+provision beta "$B_OWNER" "$B_APP" off
+expect deny "pg_monitor is revoked when the flag goes off" "$B_A" "$MONITOR"
 
 if [ "$FAILED" -ne 0 ]; then
   echo "postgres isolation: FAILED" >&2
