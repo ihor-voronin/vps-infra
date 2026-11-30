@@ -187,8 +187,13 @@ jobs:
       ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       target: runtime
       url: https://dnd.voronin.app
+      git-sha: true   # --build-arg GIT_SHA=<the deployed commit>: the release in error reports
     secrets: inherit
 ```
+
+Optional build inputs: `git-sha: true` passes `GIT_SHA` (the full sha of the commit being
+deployed) to `docker build`; the Dockerfile picks it up with `ARG GIT_SHA=`. `build-args`
+takes more `KEY=value` lines. Never secrets: build args stay readable in the image history.
 
 ### What happens on a merge to main
 

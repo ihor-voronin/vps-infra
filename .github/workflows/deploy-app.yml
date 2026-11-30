@@ -7,6 +7,7 @@
 #         platform-ref: v1            # the same tag as in `uses:`
 #         target: runtime
 #         url: https://dnd.voronin.app
+#         git-sha: true             # optional: --build-arg GIT_SHA=<the deployed commit>
 #       secrets: inherit              # GIT_CRYPT_KEY of the project
 #
 # It runs in the calling project's repository: checks it out, unlocks its git-crypt secrets
@@ -44,6 +45,14 @@ on:
         description: "deploy (build and ship) or rollback (swap with the previous release)."
         type: string
         default: deploy
+      git-sha:
+        description: "Pass --build-arg GIT_SHA=<the full sha of the deployed commit> (e.g. a release tag for error reports)."
+        type: boolean
+        default: false
+      build-args:
+        description: "More docker build args, one KEY=value per line. Not for secrets: build args stay in the image history."
+        type: string
+        default: ""
     secrets:
       GIT_CRYPT_KEY:
         required: true
@@ -97,6 +106,21 @@ jobs:
           image=$(python3 -c "import tomllib; print(tomllib.load(open('${{ inputs.project }}', 'rb'))['image'])")
           echo "image=$image" >> "$GITHUB_OUTPUT"
 
+      - name: Build args
+        if: inputs.action != 'rollback'
+        id: args
+        env:
+          GIT_SHA_ARG: ${{ inputs.git-sha }}
+          EXTRA: ${{ inputs.build-args }}
+        run: |
+          delimiter="args_$(openssl rand -hex 8)"
+          {
+            echo "list<<$delimiter"
+            if [ "$GIT_SHA_ARG" = "true" ]; then echo "GIT_SHA=$(git rev-parse HEAD)"; fi
+            if [ -n "$EXTRA" ]; then printf '%s\n' "$EXTRA"; fi
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+
       - uses: docker/setup-buildx-action@v4
         if: inputs.action != 'rollback'
       - name: Build image
@@ -106,6 +130,7 @@ jobs:
           context: .
           target: ${{ inputs.target }}
           tags: ${{ steps.project.outputs.image }}
+          build-args: ${{ steps.args.outputs.list }}
           load: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
