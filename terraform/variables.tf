@@ -46,9 +46,9 @@ variable "mail_forward_to" {
 }
 
 variable "dmarc_rua" {
-  description = "Where DMARC aggregate reports go (mailto: URIs, the Cloudflare DMARC Management address). Empty: no DMARC record yet."
+  description = "Where DMARC aggregate reports go (mailto: URIs, the Cloudflare DMARC Management address). Empty: no DMARC record."
   type        = string
-  default     = ""
+  default     = "mailto:5414dce5f22f45de8d766d8a655e7164@dmarc-reports.cloudflare.net"
 }
 
 variable "dmarc_policy" {
