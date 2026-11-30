@@ -6,9 +6,11 @@ default_stages: ["pre-commit"]
 default_install_hook_types: ["pre-commit", "commit-msg"]
 # secrets/ holds plaintext in an unlocked working copy by design: no formatter or scanner
 # looks at it; secrets-encrypted checks it only ever reaches git encrypted.
+# edge/status-pages/ is the brand's pages byte for byte (scripts/sync_brand_pages.py).
 exclude: |
   (?x)^(
     terraform/\.terraform\.lock\.hcl|
+    edge/status-pages/.*|
     secrets/.*
   )$
 repos:

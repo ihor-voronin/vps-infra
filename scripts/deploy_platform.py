@@ -49,6 +49,8 @@ class Project:
     valkey_db: int | None = None
     #: <slug>_app is also a member of pg_monitor (statistics of every database, no data).
     pg_monitor: bool = False
+    #: The brand's page folder (edge/status-pages/<brand>); default: the slug.
+    brand: str = ""
 
 
 def load_projects(folder: Path) -> list[Project]:
@@ -77,6 +79,7 @@ def load_projects(folder: Path) -> list[Project]:
                 bool(data.get("default", False)),
                 valkey_db,
                 bool(data.get("pg_monitor", False)),
+                str(data.get("brand", "")),
             )
         )
     if sum(project.default for project in projects) > 1:
@@ -131,6 +134,16 @@ def merge_authorized_keys(current: str, keys: dict[str, str]) -> str:
         lines = lines[:start] + lines[end + 1 :]
     block = [BEGIN] + [f"{key} {slug}-deploy" if len(key.split()) < 3 else key for slug, key in sorted(keys.items())]
     return "\n".join([*lines, *block, END]) + "\n"
+
+
+def status_pages(project: Project, pages: Path) -> Path:
+    """The brand folder for a project's status pages: `brand`, else its slug, else voronin."""
+    for name in (project.brand, project.slug):
+        if name and (pages / name).is_dir():
+            return pages / name
+    if project.brand:
+        raise DeployError(f"projects/{project.slug}.toml: brand {project.brand!r} has no edge/status-pages/ folder")
+    return pages / "voronin"
 
 
 def default_site(projects: list[Project]) -> str:
@@ -234,6 +247,14 @@ class Platform:
         self.server.write("/opt/edge/Caddyfile", self._file("edge/Caddyfile"))
         host = self._secret("terraform/terraform.tfvars", {"server_ip": "203.0.113.10"}).get("server_ip", "")
         self.server.write("/opt/edge/.env", f"SERVER_IP={host}\nDEFAULT_SITE={default_site(self.projects)}\n")
+        # Status pages per project; the .deploying flags in the same folders stay as they are.
+        pages = self.root / "edge" / "status-pages"
+        for project in self.projects:
+            source = status_pages(project, pages)
+            self.server.run(f"mkdir -p /opt/edge/status/{project.slug}")
+            for page in sorted(source.glob("*.html")):
+                self.server.write(f"/opt/edge/status/{project.slug}/{page.name}", page.read_text(encoding="utf-8"))
+            log(f"edge: status pages of {project.slug} from {source.name}")
         self.server.run(
             "cd /opt/edge && docker compose up -d"
             " && docker exec edge-caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile"
