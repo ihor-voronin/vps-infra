@@ -115,6 +115,33 @@ each project (dnd-sheet, …)
     172.30.0.1:9100, the gateway of the project's bridge `br-stats` (172.30.0.0/24);
     only that bridge may reach it.
 
+### Status pages: when the app can't answer
+
+When the edge Caddy has nothing to proxy to (the container is restarting, down or too
+slow), people get the brand's page instead of Caddy's bare 502 (from 2026-11-30; the
+brand's spec: voronin.app.brand docs/guide/errors.md § «Edge Caddy»).
+
+- **The pages** are voronin.app.brand's `pages/<brand>/{502,503,504,deploy}.html`,
+  committed here byte for byte in `edge/status-pages/` at a pinned version
+  (`edge/status-pages/VERSION`). A new brand version: `python
+  scripts/sync_brand_pages.py --brand ../voronin.app.brand --ref <tag or commit>`, a PR,
+  then the platform `edge` step. 4xx and 500 pages are the apps' own job.
+- **Which pages a project gets:** `brand` in `projects/<slug>.toml` (dnd-sheet:
+  `brand = "dnd"`), else the folder named like its slug, else `voronin`. The `edge` step
+  uploads them to `/opt/edge/status/<slug>/`, mounted read-only as `/srv/status`.
+- **A site uses them** with one line in its `deploy/site.caddy`: `import status <slug>`
+  (the project slug, `dndsheet` for dnd-sheet). The snippet in `edge/Caddyfile` catches
+  only proxy errors (`handle_errors 502 503 504`): an app's own 500 passes through as it is.
+  Every page goes out with `Cache-Control: no-store`, `X-Robots-Tag: noindex` and
+  `Retry-After: 30`, as the pages ask.
+- **During a deploy** `deploy_app.py` sets `/opt/edge/status/<slug>/.deploying` just
+  before `docker compose up -d` and removes it once the app is healthy, rolled back, or
+  failed (always, in a `finally`); the Rollback button does the same. While it's there,
+  a proxy error answers **503 with the «updating» page**, which polls `HEAD` every 5 s and
+  reloads on 200. A missing flag only means people see the 502 page: it never fails a
+  deploy. Projects get this once they run a `deploy-app.yml` tag with it (`v1` moved).
+- `tests/edge_status.sh` checks all of it in a real Caddy, in CI.
+
 ### Valkey: queues, cache, locks, pub/sub
 
 One Valkey (the open-source, BSD-licensed fork of Redis; every Redis client works) for
@@ -282,7 +309,8 @@ When a file changes (a new CI job), edit the existing ruleset to match.
    `terraform apply` (the DNS record), then the platform deploy (database, roles, Valkey
    user, key).
 3. In the project: `deploy/compose.yml` (app only, `edge`, `pg` and `kv` external, `mem_limit`),
-   `deploy/site.caddy`, `deploy/project.toml`, `deploy/secrets/server.toml` (host, user,
+   `deploy/site.caddy` (with `import status <slug>`: [status pages](#status-pages-when-the-app-cant-answer)),
+   `deploy/project.toml`, `deploy/secrets/server.toml` (host, user,
    port), and `deploy.yml` calling `deploy-app.yml@v1`. Migrations use any tool, as the
    owner role, with the history kept in its own database.
 4. First deploy. Check `/healthz`, a backup the next morning, and the restore check at the

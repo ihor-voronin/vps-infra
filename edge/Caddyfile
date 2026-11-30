@@ -11,6 +11,33 @@
 	}
 }
 
+# Branded pages when the app can't answer (docs/platform.md § 3, «Status pages»). A site
+# file adds one line, `import status <slug>`. Only proxy errors land here (no upstream,
+# timeout): the app's own 4xx/5xx pass through untouched. During a deploy (deploy_app.py
+# sets /opt/edge/status/<slug>/.deploying) it's the «updating» page with 503; otherwise the
+# page for the error's own code. The headers are the ones the brand's pages ask for.
+(status) {
+	handle_errors 502 503 504 {
+		root * /srv/status/{args[0]}
+		header Cache-Control "no-store"
+		header X-Robots-Tag "noindex"
+		header Retry-After "30"
+		@deploying file /.deploying
+		handle @deploying {
+			rewrite * /deploy.html
+			file_server {
+				status 503
+			}
+		}
+		handle {
+			rewrite * /{err.status_code}.html
+			file_server {
+				status {err.status_code}
+			}
+		}
+	}
+}
+
 import sites/*.caddy
 
 # Metrics for the stats project's VictoriaMetrics, on the `edge` network only: the port is

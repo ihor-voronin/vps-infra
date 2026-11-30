@@ -275,6 +275,51 @@ def test_rollback_button_to_an_unhealthy_release_keeps_the_current_one() -> None
     assert not any(e.startswith("run rm -rf /opt/example/previous && mv") for e in server.log)
 
 
+FLAG_ON = "run mkdir -p /opt/edge/status/example && touch /opt/edge/status/example/.deploying"
+FLAG_OFF = "run rm -f /opt/edge/status/example/.deploying"
+
+
+def test_deploy_flag_spans_the_restart_until_healthy() -> None:
+    server = FakeServer(_platform_ready())
+    _app(server).deploy()
+    log = server.log
+    migrate = next(i for i, e in enumerate(log) if e.startswith("run docker run --rm --network pg"))
+    up = next(i for i, e in enumerate(log) if "docker compose -p example -f compose.yml up -d" in e)
+    health = max(i for i, e in enumerate(log) if "Health.Status" in e)
+    assert migrate < log.index(FLAG_ON) < up < health < log.index(FLAG_OFF)
+    assert log.count(FLAG_ON) == 1
+
+
+@pytest.mark.parametrize(
+    "server",
+    [
+        BrokenRelease,  # rolled back, healthy
+        lambda: FakeServer({**_platform_ready(), "docker image inspect": "kept", "Health.Status": "unhealthy"}),
+        lambda: FakeServer({**_platform_ready(), "Health.Status": "unhealthy"}),  # first deploy
+        lambda: FakeServer(_platform_ready(), fail=("migrate",)),  # fails before the restart
+    ],
+)
+def test_deploy_flag_is_always_cleared(server) -> None:  # noqa: ANN001 - a factory
+    fake = server()
+    with pytest.raises(DeployError):
+        _app(fake).deploy()
+    assert fake.log[-1] == FLAG_OFF or fake.log[-1].startswith("run docker logs")
+    assert FLAG_OFF in fake.log
+    assert fake.log.index(FLAG_OFF) > max((i for i, e in enumerate(fake.log) if e == FLAG_ON), default=-1)
+
+
+def test_rollback_button_sets_and_clears_the_deploy_flag() -> None:
+    for health, fails in (("healthy", False), ("unhealthy", True)):
+        server = FakeServer({"then echo yes": "yes", "docker image inspect": "kept", "Health.Status": health})
+        if fails:
+            with pytest.raises(DeployError):
+                _app(server).rollback()
+        else:
+            _app(server).rollback()
+        restore = server.log.index("run docker tag example:previous example:local")
+        assert server.log.index(FLAG_ON) < restore < server.log.index(FLAG_OFF)
+
+
 def test_rollback_dry_run_cli(capsys: pytest.CaptureFixture[str]) -> None:
     args = ["--root", str(FIXTURE_APP), "--project", "deploy/project.toml", "--dry-run", "--rollback"]
     assert deploy_app.main(args) == 0
@@ -489,6 +534,41 @@ def test_platform_valkey_refuses_a_failed_acl_load(tmp: Path) -> None:
     server = FakeServer({"Health.Status": "healthy", "valkey-cli": "WRONGPASS invalid username-password pair"})
     with pytest.raises(DeployError, match="ACL LOAD failed"):
         deploy_platform.Platform(server, [], root=root).valkey()
+
+
+def test_platform_edge_uploads_each_projects_status_pages(tmp: Path) -> None:
+    shutil.copytree(ROOT / "edge", tmp / "edge")
+    projects = [
+        deploy_platform.Project("dndsheet", "dnd.example.com", True, "", brand="dnd"),
+        deploy_platform.Project("id", "id.example.com", True, ""),
+        deploy_platform.Project("stats", "stats.example.com", True, ""),  # no pages of its own
+    ]
+    dry = FakeServer({"tfvars": ""})
+    platform = deploy_platform.Platform(dry, projects, root=tmp)
+    platform._secret = lambda relative, placeholder: placeholder  # type: ignore[method-assign]
+    platform.edge()
+    pages = tmp / "edge" / "status-pages"
+    for slug, brand in (("dndsheet", "dnd"), ("id", "id"), ("stats", "voronin")):
+        for page in ("502.html", "503.html", "504.html", "deploy.html"):
+            content, _ = dry.files[f"/opt/edge/status/{slug}/{page}"]
+            assert content == (pages / brand / page).read_text(encoding="utf-8")
+    assert not any(".deploying" in entry for entry in dry.log), "the platform never touches deploy flags"
+    odd = deploy_platform.Project("x", "x.example.com", False, "", brand="nope")
+    with pytest.raises(DeployError, match="brand 'nope'"):
+        deploy_platform.status_pages(odd, pages)
+
+
+def test_vendored_status_pages_match_their_version() -> None:
+    pages = ROOT / "edge" / "status-pages"
+    assert (pages / "VERSION").read_text(encoding="utf-8").startswith("voronin.app.brand ")
+    for folder in (path for path in pages.iterdir() if path.is_dir()):
+        assert sorted(page.name for page in folder.glob("*.html")) == [
+            "502.html",
+            "503.html",
+            "504.html",
+            "deploy.html",
+        ]
+    assert (pages / "voronin").is_dir(), "the fallback for projects without pages of their own"
 
 
 # --- secrets ------------------------------------------------------------------------------

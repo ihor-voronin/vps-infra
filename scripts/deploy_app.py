@@ -12,7 +12,8 @@ GitHub Actions runs it through .github/workflows/deploy-app.yml. Steps (docs/pla
 2. the image: uploaded only when its id changed (/opt/<slug>/IMAGE_ID);
 3. /opt/<slug>: compose.yml and the env files from [files] (mode 600);
 4. migrations: a one-shot container on `pg` with the owner role; the env file is deleted after;
-5. `docker compose -p <slug> up -d --remove-orphans`;
+5. `docker compose -p <slug> up -d --remove-orphans`; from here until the end (healthy or
+   rolled back) /opt/edge/status/<slug>/.deploying is set, so the edge shows «updating»;
 6. the Caddy site file: written, validated, reloaded, or put back as it was;
 7. wait for the container's health and the public health URL.
 
@@ -301,14 +302,29 @@ class AppDeploy:
             return DeployError(f"{error}\nrolled back, but the previous version isn't healthy either\n{logs}")
         return DeployError(f"{error}\nrolled back: the previous version is running and healthy")
 
+    # the edge's «updating» page ---------------------------------------------------------
+    def deploying(self, on: bool) -> None:
+        """The flag the edge Caddy reads: its proxy errors show the «updating» page (503).
+
+        Never fails a deploy: without the flag people see the 502 page instead, that's all.
+        """
+        folder = f"/opt/edge/status/{self.project.slug}"
+        command = f"mkdir -p {folder} && touch {folder}/.deploying" if on else f"rm -f {folder}/.deploying"
+        self.server.run(command, check=False)
+
     def deploy(self) -> None:
         self.check_platform()
         self.keep_previous()
-        for step in (self.ship_image, self.write_files, self.migrate, self.up, self.site, self.wait):
-            try:
-                step()
-            except DeployError as error:
-                raise self.roll_back(error) from error
+        try:
+            for step in (self.ship_image, self.write_files, self.migrate, self.up, self.site, self.wait):
+                if step == self.up:
+                    self.deploying(True)
+                try:
+                    step()
+                except DeployError as error:
+                    raise self.roll_back(error) from error
+        finally:
+            self.deploying(False)
         log(f"done: {self.project.health_url}")
 
     def rollback(self) -> None:
@@ -327,18 +343,22 @@ class AppDeploy:
             raise DeployError(f"nothing to roll back to: no {previous}/ or {keep} on the server")
         log("rolling back: the previous release starts, the running one becomes the previous")
         self._set_aside(current, aside)
+        self.deploying(True)
         try:
-            self._restore(previous, keep)
-        except DeployError as failure:
-            raise DeployError(
-                f"the rollback failed: {failure}\nthe running release is kept in {current}/"
-            ) from failure
-        if not self.server.dry_run and not self._healthy(attempts=45):
-            logs = self.server.run(f"docker logs --tail 60 {self.project.container}", check=False)
-            raise DeployError(
-                f"the previous release isn't healthy: to go forward again, restore {current}/ "
-                f"(docs/deploys.md, rollback by hand)\n{logs}"
-            )
+            try:
+                self._restore(previous, keep)
+            except DeployError as failure:
+                raise DeployError(
+                    f"the rollback failed: {failure}\nthe running release is kept in {current}/"
+                ) from failure
+            if not self.server.dry_run and not self._healthy(attempts=45):
+                logs = self.server.run(f"docker logs --tail 60 {self.project.container}", check=False)
+                raise DeployError(
+                    f"the previous release isn't healthy: to go forward again, restore {current}/ "
+                    f"(docs/deploys.md, rollback by hand)\n{logs}"
+                )
+        finally:
+            self.deploying(False)
         self.server.run(
             f"rm -rf {previous} && mv {current} {previous}"
             f" && docker tag {shlex.quote(aside)} {shlex.quote(keep)} && docker rmi {shlex.quote(aside)} >/dev/null"

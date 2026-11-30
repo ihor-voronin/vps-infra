@@ -147,7 +147,9 @@ networks:
 ```
 
 `deploy/site.caddy` is today's `Caddyfile.tftpl` block, unchanged apart from
-`reverse_proxy dndsheet-app:8000`.
+`reverse_proxy dndsheet-app:8000`. Every site block also has `import status <slug>`
+(`import status dndsheet` here): the brand's 502/503/504 pages and «updating» while a
+deploy restarts the app ([platform.md § 3](platform.md#status-pages-when-the-app-cant-answer)).
 
 **A project that uses Valkey** (queues, cache; [platform.md § 3](platform.md#valkey-queues-cache-locks-pubsub))
 adds three things, after `valkey_db = N` and `new_project_secrets.py --valkey-url-env` here:

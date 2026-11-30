@@ -1,0 +1,15 @@
+# Sites for tests/edge_status.sh: one with no app behind it (a proxy error), one whose app
+# answers its own 500. Both import the edge's `status` snippet, as every project's site does.
+http://down.test {
+	import status x
+	reverse_proxy 127.0.0.1:9
+}
+
+http://up.test {
+	import status x
+	reverse_proxy 127.0.0.1:8081
+}
+
+http://:8081 {
+	respond "the app's own error" 500
+}
