@@ -5,6 +5,7 @@
 #   terraform   init without a backend + validate (no secrets, no server)
 #   caddy       the edge Caddyfile validated together with the fixture site files
 #   postgres    tests/postgres_isolation.sh: the real configs, two projects, every privilege rule
+#   valkey      tests/valkey_isolation.sh: the real config and ACL, two projects, a restart
 #   scripts     pytest for the deploy scripts (a fake server, no SSH)
 name: CI
 
@@ -81,6 +82,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: bash tests/postgres_isolation.sh
+
+  valkey:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash tests/valkey_isolation.sh
 
   scripts:
     runs-on: ubuntu-24.04

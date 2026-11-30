@@ -41,6 +41,10 @@ if ! swapon --show | grep -q '/swapfile'; then
 fi
 grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >>/etc/fstab
 
+# Valkey forks to rewrite its AOF; without overcommit the fork can fail under memory pressure.
+echo 'vm.overcommit_memory = 1' >/etc/sysctl.d/90-valkey.conf
+sysctl -q -p /etc/sysctl.d/90-valkey.conf
+
 # Firewall: SSH and web only.
 ufw allow 22/tcp
 ufw allow 80/tcp
@@ -53,6 +57,9 @@ install -d -m 0700 /opt/pg /opt/pg/backups
 # The data folder belongs to the image's postgres user (uid 70 in postgres:*-alpine): the
 # entrypoint drops to it and must be able to enter the mount to create 18/docker.
 install -d -m 0700 -o 70 -g 70 /opt/pg/data
+# Valkey: the image's entrypoint hands /data to its own user (uid 999) on start.
+install -d -m 0755 /opt/kv
+install -d -m 0700 -o 999 -g 1000 /opt/kv/data
 
 # dnd-sheet's data folder, mounted into its container (uid 10001) as DNDSHEET_DATA_DIR. Its
 # data lives in PostgreSQL since 2026-11-28; the SQLite file and its daily backup are gone.
