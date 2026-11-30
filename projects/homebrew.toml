@@ -1,0 +1,12 @@
+# homebrew.voronin.app (the homebrew workshop for D&D content):
+# https://github.com/ihor-voronin/voronin.app.homebrew
+slug = "homebrew"
+domain = "homebrew.voronin.app"
+# A database and two roles on the shared PostgreSQL (homebrew, homebrew_app); passwords in
+# secrets/projects/homebrew.env (scripts/new_project_secrets.py).
+database = true
+# Its status pages at the edge: voronin.app.brand pages/homebrew.
+brand = "homebrew"
+# The public half of the project's own deploy key; the private half is voronin.app.homebrew's
+# deploy/secrets/ssh/deploy_ed25519 (git-crypt).
+deploy_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAlA7JYjaG1M0mde6BG5hzr9XhBsfQelNiHNMd+6ZOY1 homebrew-deploy"

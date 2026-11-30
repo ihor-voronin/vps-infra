@@ -107,8 +107,9 @@ each project (dnd-sheet, …)
   binary from disk), 2880 MB in all. home.voronin.app adds 768 MB: home-app 256m and
   home-dtek 512m (it opens headless Chromium for a few seconds at most every 5 minutes;
   ~60 MB idle, ~300 MB peak). stats' stages 3–4 (Umami 320m, GlitchTip 384m) bring stats
-  to 1600 MB and all limits to ~4.35 GB of the ~5.1 GB ceiling; homebrew (192m) and lol
-  (256m) would make ~4.8 GB, leaving ~0.3 GB. Swap is a safety net, not speed: rule 2
+  to 1600 MB and all limits to ~4.35 GB of the ~5.1 GB ceiling. homebrew.voronin.app gets
+  128m (measured: ~66 MiB warm, 87 MiB cgroup peak while drawing cards): ~4.5 GB. lol
+  (256m) would make ~4.7 GB, leaving ~0.4 GB. Swap is a safety net, not speed: rule 2
   (real use) is what a bigger box is for. Real use with stats stage 3 live: ~910 MB of
   ~2.1 GB.
 - **Connections.** `max_connections = 40` for all projects (3 reserved for the superuser).
