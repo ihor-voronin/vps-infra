@@ -532,9 +532,6 @@ def test_load_projects_checks_owner_connection_limit(tmp: Path) -> None:
             deploy_platform.load_projects(tmp / "projects")
     good = {"OWNER_PASSWORD": "a" * 32, "APP_PASSWORD": "b" * 32}
     assert "\\set owner_conn_limit 15\n" in deploy_platform.psql_script("beta", good, "", owner_limit=15)
-    assert [
-        p.owner_connection_limit for p in deploy_platform.load_projects(ROOT / "projects") if p.slug == "stats"
-    ] == [15]
 
 
 def test_platform_postgres_restarts_on_conf_and_reloads_on_hba(tmp: Path) -> None:

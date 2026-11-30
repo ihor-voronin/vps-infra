@@ -9,9 +9,6 @@ database = true
 # every database (sizes, connections, pg_stat_statements), never their data
 # (docs/platform.md § 3).
 pg_monitor = true
-# Umami and GlitchTip migrate their own schemas, so they run as the owner role `stats`:
-# pools 4 + 4, the janitor 1, the deploy's migrate step 1, plus room for a restart overlap.
-owner_connection_limit = 15
 # The public half of the project's own deploy key; the private half is voronin.app.stats'
 # deploy/secrets/ssh/deploy_ed25519 (git-crypt).
 deploy_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKCCV7DBzBsvbNN51zPrZj4cMV2ZH2cGd5Xr0nKn6wcQ stats-deploy-2026-11"
