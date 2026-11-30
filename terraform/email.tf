@@ -53,7 +53,13 @@ resource "cloudflare_email_routing_catch_all" "zone" {
 }
 
 # DMARC: p=none while the reports (Cloudflare DMARC Management) show who sends as the domain,
-# then p=reject (docs/platform.md § 3, «Mail»). Created once the report address is known.
+# then p=reject (docs/platform.md § 3, «Mail»). Enabling DMARC Management in the dashboard
+# created the record (2026-11-30); Terraform took it over with the import below.
+import {
+  to = cloudflare_dns_record.dmarc[0]
+  id = "5815ba46639006b11978aa7a66430627/dbdae91428451863ec1ddcdcb8828903"
+}
+
 resource "cloudflare_dns_record" "dmarc" {
   count = var.dmarc_rua == "" ? 0 : 1
 
