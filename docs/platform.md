@@ -163,6 +163,29 @@ brand's spec: voronin.app.brand docs/guide/errors.md § «Edge Caddy»).
   deploy. Projects get this once they run a `deploy-app.yml` tag with it (`v1` moved).
 - `tests/edge_status.sh` checks all of it in a real Caddy, in CI.
 
+### Domain security: what works without Cloudflare's proxy
+
+Every record is DNS only (grey cloud, `terraform/dns.tf`): Cloudflare never sees the web
+traffic, so its WAF, Bot Fight Mode, caching, Speed settings, minimum TLS and HSTS do nothing
+here; HTTP/3, compression and HSTS come from the edge Caddy and the sites. What does work
+(owner decision 2026-11-30):
+
+- **DNSSEC** on (DNS → Settings); the domain is at Cloudflare Registrar, so the DS record
+  at the `.app` registry is Cloudflare's job.
+- **CAA** (`cloudflare_dns_record.caa` in `terraform/dns.tf`): ours is `issue
+  "letsencrypt.org"` and `iodef` to security@. Every certificate on the edge is Let's
+  Encrypt; Caddy has no ACME email, so its ZeroSSL fallback is off anyway. While Universal
+  SSL is on, Cloudflare publishes its own CAs next to it, hidden from the dashboard
+  (`issue` and `issuewild` for comodoca.com, digicert.com, letsencrypt.org, pki.goog,
+  ssl.com): five CAs may issue, not every CA in the world. A new CA for the edge means a
+  new `issue` record first.
+- **Certificate Transparency Monitoring** on (SSL/TLS → Edge Certificates): Cloudflare
+  mails the account when any CA logs a certificate for the domain.
+- **security.txt** (RFC 9116) on every site at `/.well-known/security.txt`, from the same
+  `(status)` snippet in `edge/Caddyfile`, so no project changes anything: `Contact:
+  mailto:security@voronin.app` (a named Email Routing address). Its `Expires` must stay under
+  a year ahead: `tests/test_deploy.py` fails a month before it passes; move it a year on.
+
 ### Valkey: queues, cache, locks, pub/sub
 
 One Valkey (the open-source, BSD-licensed fork of Redis; every Redis client works) for

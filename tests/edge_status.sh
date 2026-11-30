@@ -36,11 +36,11 @@ for _ in $(seq 30); do
   sleep 1
 done
 
-request() { # method host → sets CODE, HEADERS, BODY
+request() { # method host [path] → sets CODE, HEADERS, BODY
   local method=(-X "$1")
   [ "$1" = HEAD ] && method=(-I)
   # Relative paths: curl on Windows gets no /tmp path conversion with MSYS_NO_PATHCONV.
-  CODE=$(curl -s "${method[@]}" -H "Host: $2" -D "$WORK/headers" -o "$WORK/body" -w '%{http_code}' "http://127.0.0.1:$PORT/")
+  CODE=$(curl -s "${method[@]}" -H "Host: $2" -D "$WORK/headers" -o "$WORK/body" -w '%{http_code}' "http://127.0.0.1:$PORT${3:-/}")
   HEADERS=$(tr -d '\r' <"$WORK/headers")
   BODY=$(cat "$WORK/body")
 }
@@ -82,6 +82,17 @@ check "and not the edge's headers" lacks "$HEADERS" "X-Robots-Tag"
 rm -f "$WORK/status/x/.deploying"
 request GET down.test
 check "after the deploy: 502 again" test "$CODE" = 502
+
+for host in down.test up.test handled.test; do
+  request GET "$host" /.well-known/security.txt
+  check "$host: security.txt 200" test "$CODE" = 200
+  check "$host: security.txt is text/plain" has "$HEADERS" "Content-Type: text/plain; charset=utf-8"
+  check "$host: security.txt has the contact" has "$BODY" "Contact: mailto:security@voronin.app"
+  check "$host: security.txt lines start at column 0" has "$BODY" $'
+Expires: '
+done
+request GET handled.test
+check "handled.test: the rest still goes to the app" test "$CODE" = 500
 
 if [ "$FAILED" -ne 0 ]; then
   docker logs "$RUN_ID" 2>&1 | tail -20 >&2

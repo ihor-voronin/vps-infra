@@ -13,7 +13,8 @@ projects:  app (id, stats, home, …) ──API/SMTP──► Resend (notify.vor
 
 - **MX:** `route1`, `route2`, `route3.mx.cloudflare.net`, added by Email Routing
   (`cloudflare_email_routing_dns` in `terraform/email.tf`).
-- **Addresses:** `ivoronin@`, `postmaster@`, `admin@` (`cloudflare_email_routing_rule`) and a
+- **Addresses:** `ivoronin@`, `postmaster@`, `admin@`, `security@` (the sites' security.txt
+  and CAA iodef; `cloudflare_email_routing_rule`) and a
   **catch-all** for every other address (`cloudflare_email_routing_catch_all`): all of them
   forward to the owner's Gmail.
 - **The destination address** is only in the encrypted `secrets/terraform/terraform.tfvars`

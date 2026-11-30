@@ -16,7 +16,20 @@
 # timeout): the app's own 4xx/5xx pass through untouched. During a deploy (deploy_app.py
 # sets /opt/edge/status/<slug>/.deploying) it's the «updating» page with 503; otherwise the
 # page for the error's own code. The headers are the ones the brand's pages ask for.
+#
+# The same snippet also answers /.well-known/security.txt (RFC 9116) on every site, so each
+# project gets it without a change of its own: where to report a vulnerability. Expires must
+# stay under a year ahead (tests/test_deploy.py fails a month before it passes). A `handle`
+# with a path wins over a site's own catch-all `handle`, and runs before a bare reverse_proxy.
 (status) {
+	handle /.well-known/security.txt {
+		header Content-Type "text/plain; charset=utf-8"
+		respond <<TXT
+			Contact: mailto:security@voronin.app
+			Expires: 2027-11-30T00:00:00.000Z
+			Preferred-Languages: uk, en
+			TXT 200
+	}
 	handle_errors 502 503 504 {
 		root * /srv/status/{args[0]}
 		header Cache-Control "no-store"

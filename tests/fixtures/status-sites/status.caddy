@@ -1,5 +1,5 @@
 # Sites for tests/edge_status.sh: one with no app behind it (a proxy error), one whose app
-# answers its own 500. Both import the edge's `status` snippet, as every project's site does.
+# answers its own 500, one with the app in a catch-all `handle`. Both import the edge's `status` snippet, as every project's site does.
 http://down.test {
 	import status x
 	reverse_proxy 127.0.0.1:9
@@ -8,6 +8,14 @@ http://down.test {
 http://up.test {
 	import status x
 	reverse_proxy 127.0.0.1:8081
+}
+
+# A site whose app sits in its own catch-all `handle` (as home's does): security.txt still wins.
+http://handled.test {
+	import status x
+	handle {
+		reverse_proxy 127.0.0.1:8081
+	}
 }
 
 http://:8081 {

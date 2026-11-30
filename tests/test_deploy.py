@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import dataclasses
+import datetime
+import re
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
@@ -734,3 +736,15 @@ def test_helpers(tmp: Path) -> None:
     with pytest.raises(DeployError, match="missing"):
         ensure_plaintext(tmp / "nope")
     assert lf("a\r\nb\n") == "a\nb\n"
+
+
+def test_security_txt_expires_within_a_year_and_not_this_month() -> None:
+    """RFC 9116: Expires is required, and should be under a year ahead. A month before it
+    passes, this fails: move it a year on in edge/Caddyfile."""
+    caddyfile = (Path(__file__).resolve().parents[1] / "edge" / "Caddyfile").read_text(encoding="utf-8")
+    found = re.search(r"Expires: (\S+)", caddyfile)
+    assert found, "edge/Caddyfile: security.txt has no Expires"
+    expires = datetime.datetime.fromisoformat(found.group(1).replace("Z", "+00:00"))
+    now = datetime.datetime.now(datetime.UTC)
+    assert expires - now > datetime.timedelta(days=30), f"security.txt Expires {expires:%Y-%m-%d} is close: move it on"
+    assert expires - now <= datetime.timedelta(days=366), "security.txt Expires is more than a year ahead"
