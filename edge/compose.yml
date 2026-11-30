@@ -18,6 +18,9 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./sites:/etc/caddy/sites:ro
+      # Status pages and deploy flags: /opt/edge/status/<slug>/{502,503,504,deploy}.html and
+      # .deploying (written by the platform deploy and by deploy_app.py).
+      - ./status:/srv/status:ro
       - caddy-data:/data
       - caddy-config:/config
     mem_limit: 128m

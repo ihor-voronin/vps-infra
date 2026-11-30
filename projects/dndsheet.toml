@@ -7,5 +7,7 @@ database = true
 # The public half of the project's own deploy key (docs/platform.md § 6); the private half
 # is dnd-sheet's deploy/secrets/ssh/deploy_ed25519 (git-crypt).
 deploy_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICqC4AwmteJyAC7tajA/N2rcfPeoxRRd+WeSoMMnZsow dndsheet-deploy-2026-11"
+# Its status pages at the edge: voronin.app.brand pages/dnd/ (edge/status-pages/dnd).
+brand = "dnd"
 # The bare server IP redirects here.
 default = true

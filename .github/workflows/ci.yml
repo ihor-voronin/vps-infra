@@ -3,7 +3,8 @@
 #   pre-commit  the same hooks as locally (shellcheck, shfmt, ruff, terraform fmt, trufflehog,
 #               secrets-encrypted, gitlint for the PR title's limits)
 #   terraform   init without a backend + validate (no secrets, no server)
-#   caddy       the edge Caddyfile validated together with the fixture site files
+#   caddy       the edge Caddyfile validated together with the fixture site files, then
+#               tests/edge_status.sh: the status pages and the deploy flag in a real Caddy
 #   postgres    tests/postgres_isolation.sh: the real configs, two projects, every privilege rule
 #   valkey      tests/valkey_isolation.sh: the real config and ACL, two projects, a restart
 #   scripts     pytest for the deploy scripts (a fake server, no SSH)
@@ -76,6 +77,8 @@ jobs:
             -v "$PWD/tests/fixtures/sites:/etc/caddy/sites:ro" \
             "$(sed -n 's/^ *image: *\(caddy:[^ ]*\).*/\1/p' edge/compose.yml)" \
             caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      - name: Status pages (502/503/504, «updating» during a deploy)
+        run: bash tests/edge_status.sh
 
   postgres:
     runs-on: ubuntu-24.04
