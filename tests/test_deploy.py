@@ -519,6 +519,53 @@ def test_platform_valkey_step(tmp: Path) -> None:
     assert not any("restart" in line for line in server.log)  # first deploy: nothing to compare
 
 
+def test_load_projects_checks_owner_connection_limit(tmp: Path) -> None:
+    (tmp / "projects").mkdir()
+    toml = tmp / "projects" / "beta.toml"
+    toml.write_text('slug = "beta"\ndomain = "b.example.com"\n', encoding="utf-8")
+    assert deploy_platform.load_projects(tmp / "projects")[0].owner_connection_limit == 5
+    toml.write_text('slug = "beta"\ndomain = "b.example.com"\nowner_connection_limit = 15\n', encoding="utf-8")
+    assert deploy_platform.load_projects(tmp / "projects")[0].owner_connection_limit == 15
+    for bad in ("0", "21", '"15"', "true"):
+        toml.write_text(f'slug = "beta"\ndomain = "b.example.com"\nowner_connection_limit = {bad}\n', encoding="utf-8")
+        with pytest.raises(DeployError, match="owner_connection_limit"):
+            deploy_platform.load_projects(tmp / "projects")
+    good = {"OWNER_PASSWORD": "a" * 32, "APP_PASSWORD": "b" * 32}
+    assert "\\set owner_conn_limit 15\n" in deploy_platform.psql_script("beta", good, "", owner_limit=15)
+    assert [
+        p.owner_connection_limit for p in deploy_platform.load_projects(ROOT / "projects") if p.slug == "stats"
+    ] == [15]
+
+
+def test_platform_postgres_restarts_on_conf_and_reloads_on_hba(tmp: Path) -> None:
+    shutil.copytree(ROOT / "postgres", tmp / "postgres")
+    (tmp / "secrets").mkdir()
+    (tmp / "secrets" / "postgres.env").write_text("POSTGRES_PASSWORD=super\n", encoding="utf-8")
+
+    def digest(name: str) -> str:
+        text = lf((tmp / "postgres" / name).read_text(encoding="utf-8"))
+        return deploy_platform.hashlib.sha256(text.encode()).hexdigest()
+
+    conf, hba = digest("postgresql.conf"), digest("pg_hba.conf")
+    cases = {  # remote (conf, hba) -> restart, reload
+        (conf, hba): (False, False),
+        ("0" * 64, hba): (True, False),
+        (conf, "0" * 64): (False, True),
+        ("", ""): (False, False),  # a first deploy: nothing to compare
+    }
+    for (remote_conf, remote_hba), (restart, reload) in cases.items():
+        server = FakeServer(
+            {
+                "sha256sum /opt/pg/postgresql.conf": remote_conf,
+                "sha256sum /opt/pg/pg_hba.conf": remote_hba,
+                "Health.Status": "healthy",
+            }
+        )
+        deploy_platform.Platform(server, [], root=tmp).postgres()
+        assert any("docker compose restart postgres" in line for line in server.log) is restart
+        assert any("pg_reload_conf" in line for line in server.log) is reload
+
+
 def test_platform_valkey_restarts_only_when_the_config_changed(tmp: Path) -> None:
     root = _valkey_root(tmp)
     config = lf((root / "valkey" / "valkey.conf").read_text(encoding="utf-8"))

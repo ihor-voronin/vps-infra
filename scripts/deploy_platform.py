@@ -34,6 +34,8 @@ SECRETS = ROOT / "secrets"
 STEPS = ("postgres", "databases", "valkey", "edge", "keys", "cron")
 #: Valkey databases a project may get; 0 is nobody's (valkey/valkey.conf: `databases 32`).
 VALKEY_DBS = range(1, 32)
+#: The highest CONNECTION LIMIT an owner role may get (postgresql.conf: max_connections = 40).
+OWNER_LIMIT_MAX = 20
 BEGIN = "# >>> vps-infra: project deploy keys (managed, do not edit by hand)"
 END = "# <<< vps-infra: project deploy keys"
 
@@ -51,6 +53,8 @@ class Project:
     pg_monitor: bool = False
     #: The brand's page folder (edge/status-pages/<brand>); default: the slug.
     brand: str = ""
+    #: CONNECTION LIMIT of the owner role <slug>: more only for apps that run as the owner.
+    owner_connection_limit: int = 5
 
 
 def load_projects(folder: Path) -> list[Project]:
@@ -67,6 +71,11 @@ def load_projects(folder: Path) -> list[Project]:
         key = str(data.get("deploy_key", "")).strip()
         if key and not key.startswith(("ssh-ed25519 ", "ssh-rsa ", "ecdsa-")):
             raise DeployError(f"{file.name}: deploy_key must be an OpenSSH public key")
+        owner_limit = data.get("owner_connection_limit", 5)
+        if type(owner_limit) is not int or not 1 <= owner_limit <= OWNER_LIMIT_MAX:
+            raise DeployError(
+                f"{file.name}: owner_connection_limit must be a whole number from 1 to {OWNER_LIMIT_MAX}"
+            )
         valkey_db = data.get("valkey_db")
         if valkey_db is not None and (type(valkey_db) is not int or valkey_db not in VALKEY_DBS):
             raise DeployError(f"{file.name}: valkey_db must be a whole number from 1 to {VALKEY_DBS[-1]}")
@@ -80,6 +89,7 @@ def load_projects(folder: Path) -> list[Project]:
                 valkey_db,
                 bool(data.get("pg_monitor", False)),
                 str(data.get("brand", "")),
+                owner_limit,
             )
         )
     if sum(project.default for project in projects) > 1:
@@ -90,13 +100,15 @@ def load_projects(folder: Path) -> list[Project]:
     return projects
 
 
-def psql_script(slug: str, passwords: dict[str, str], sql: str, *, pg_monitor: bool = False) -> str:
+def psql_script(
+    slug: str, passwords: dict[str, str], sql: str, *, pg_monitor: bool = False, owner_limit: int = 5
+) -> str:
     """create-project.sql with its variables set in the script itself: nothing on the command line."""
     owner, app = passwords.get("OWNER_PASSWORD", ""), passwords.get("APP_PASSWORD", "")
     if not (PASSWORD.match(owner) and PASSWORD.match(app)):
         raise DeployError(f"secrets/projects/{slug}.env: OWNER_PASSWORD and APP_PASSWORD missing or malformed")
     header = f"\\set project {slug}\n\\set owner_password '{owner}'\n\\set app_password '{app}'\n"
-    header += f"\\set pg_monitor {'on' if pg_monitor else 'off'}\n"
+    header += f"\\set pg_monitor {'on' if pg_monitor else 'off'}\n\\set owner_conn_limit {int(owner_limit)}\n"
     return header + sql
 
 
@@ -171,8 +183,15 @@ class Platform:
             return placeholder
         return read_tfvars(path) if relative.endswith(".tfvars") else read_env(path)
 
+    def _changed(self, remote: str, text: str) -> bool:
+        """The server's copy of a config differs from this one (False when there's none yet)."""
+        theirs = self.server.run(f"sha256sum {remote} 2>/dev/null | cut -d' ' -f1", check=False)
+        return bool(theirs) and theirs != hashlib.sha256(lf(text).encode()).hexdigest()
+
     def postgres(self) -> None:
         log("postgres: /opt/pg")
+        conf_changed = self._changed("/opt/pg/postgresql.conf", self._file("postgres/postgresql.conf"))
+        hba_changed = self._changed("/opt/pg/pg_hba.conf", self._file("postgres/pg_hba.conf"))
         for name in ("compose.yml", "postgresql.conf", "pg_hba.conf", "create-project.sql"):
             self.server.write(f"/opt/pg/{name}", self._file(f"postgres/{name}"))
         self.server.write("/opt/pg/backup.sh", self._file("postgres/backup.sh"), mode="700")
@@ -181,6 +200,14 @@ class Platform:
             raise DeployError("secrets/postgres.env has no POSTGRES_PASSWORD")
         self.server.write("/opt/pg/.env", f"POSTGRES_PASSWORD={superuser['POSTGRES_PASSWORD']}\n", mode="600")
         self.server.run("cd /opt/pg && docker compose up -d")
+        if conf_changed:
+            # Some settings (max_connections, max_locks_per_transaction, shared_buffers) take a restart:
+            # every project loses its connections for a few seconds.
+            log("postgres: postgresql.conf changed, restarting")
+            self.server.run("cd /opt/pg && docker compose restart postgres")
+        elif hba_changed:
+            log("postgres: pg_hba.conf changed, reloading")
+            self.server.run("docker exec pg psql -U postgres -Atqc 'SELECT pg_reload_conf()'")
         healthy = wait_for(
             lambda: (
                 self.server.dry_run
@@ -200,7 +227,9 @@ class Platform:
             log(f"databases: {project.slug}")
             dummy = "x" * 32
             passwords = self._secret(f"projects/{project.slug}.env", {"OWNER_PASSWORD": dummy, "APP_PASSWORD": dummy})
-            script = psql_script(project.slug, passwords, sql, pg_monitor=project.pg_monitor)
+            script = psql_script(
+                project.slug, passwords, sql, pg_monitor=project.pg_monitor, owner_limit=project.owner_connection_limit
+            )
             self.server.run("docker exec -i pg psql -U postgres -v ON_ERROR_STOP=1 -q -f -", stdin=script.encode())
 
     def valkey(self) -> None:

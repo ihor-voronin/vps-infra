@@ -41,6 +41,7 @@ provision() { # slug owner_password app_password [pg_monitor on|off]
   {
     printf '\\set project %s\n\\set owner_password '"'"'%s'"'"'\n\\set app_password '"'"'%s'"'"'\n' "$1" "$2" "$3"
     if [ -n "${4:-}" ]; then printf '\\set pg_monitor %s\n' "$4"; fi
+    if [ -n "${5:-}" ]; then printf '\\set owner_conn_limit %s\n' "$5"; fi
     cat postgres/create-project.sql
   } | docker exec -i "$PG" psql -U postgres -v ON_ERROR_STOP=1 -q -f - >/dev/null
 }
@@ -96,7 +97,23 @@ expect deny "an ordinary app role isn't pg_monitor" "$A_A" "$MONITOR"
 expect allow "a monitoring app role is pg_monitor" "$B_A" "$MONITOR"
 expect allow "and sees other databases' sizes" "$B_A" "SELECT pg_database_size('alpha')"
 expect deny "but still can't open their data" "$(url beta_app "$B_APP" alpha)" "SELECT 1"
-provision beta "$B_OWNER" "$B_APP" off
+# A role setting the owner gave itself (stats' GlitchTip: search_path) survives a rerun.
+sql "$(url beta "$B_OWNER" beta)" "ALTER ROLE CURRENT_USER IN DATABASE beta SET search_path = glitchtip"
+provision beta "$B_OWNER" "$B_APP" off 15
+kept=$(docker exec "$PG" psql -U postgres -Atc "SELECT array_to_string(setconfig, ',') FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole WHERE r.rolname = 'beta'")
+if [ "$kept" = "search_path=glitchtip" ]; then echo "ok    a rerun keeps the owner's own role settings"; else
+  echo "FAIL  role settings after a rerun: $kept"
+  FAILED=1
+fi
+limit() { docker exec "$PG" psql -U postgres -Atc "SELECT rolconnlimit FROM pg_roles WHERE rolname = '$1'"; }
+if [ "$(limit alpha)" = 5 ] && [ "$(limit beta)" = 15 ]; then echo "ok    owner connection limits: 5 by default, 15 when asked"; else
+  echo "FAIL  owner connection limits: alpha $(limit alpha), beta $(limit beta)"
+  FAILED=1
+fi
+if [ "$(docker exec "$PG" psql -U postgres -Atc 'SHOW max_locks_per_transaction')" = 512 ]; then echo "ok    max_locks_per_transaction 512"; else
+  echo "FAIL  max_locks_per_transaction"
+  FAILED=1
+fi
 expect deny "pg_monitor is revoked when the flag goes off" "$B_A" "$MONITOR"
 
 if [ "$FAILED" -ne 0 ]; then
