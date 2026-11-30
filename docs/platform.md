@@ -110,9 +110,11 @@ each project (dnd-sheet, …)
   measured 2026-11-30). stats dropped Umami and GlitchTip for GA4 and Sentry EU
   (2026-11-30): 1008 MB (Grafana 384m, VictoriaMetrics 256m, cAdvisor 160m, the rest small),
   ~520 MB real. homebrew.voronin.app gets 128m (measured: ~66 MiB warm, 87 MiB cgroup peak
-  while drawing cards). All limits: **~3.9 GB** of the ~5.1 GB ceiling (dndsheet 512, id 704,
-  pg 512, kv 128, edge 128, home 768, stats 1008, homebrew 128); lol (256m) would make
-  ~4.1 GB. Swap is a safety net, not speed: rule 2 (real use) is what a bigger box is for.
+  while drawing cards), then 160m with its catalog release: the Ukrainian lemmatizer for its
+  search (pymorphy3, in the app rather than a Postgres ispell dictionary at ~75 MB per
+  connection) brings idle to ~80 MiB and the worst case it tested to ~107 MiB. All limits:
+  **~3.9 GB** of the ~5.1 GB ceiling (dndsheet 512, id 704, pg 512, kv 128, edge 128, home 768,
+  stats 1008, homebrew 160); lol (256m) would make ~4.2 GB. Swap is a safety net, not speed: rule 2 (real use) is what a bigger box is for.
 - **Connections.** `max_connections = 40` for all projects (3 reserved for the superuser).
   Every app role has CONNECTION LIMIT 10, every owner role 5, unless its project sets
   `owner_connection_limit` (1–20) because its app runs as the owner (no project does since
