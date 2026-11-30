@@ -87,7 +87,7 @@ def test_app_deploy_runs_the_steps_in_order() -> None:
         "run rm -rf /opt/example/previous",
         "run cat /opt/example/IMAGE_ID",
         "put /tmp/example-image.tar.gz",
-        "run docker load",
+        "run flock -w 300 /run/vps-infra-images.lock docker load",
         "write /opt/example/IMAGE_ID",
         "run mkdir -p /opt/example",
         "write /opt/example/compose.yml",
@@ -110,6 +110,38 @@ def test_app_deploy_runs_the_steps_in_order() -> None:
     assert server.files["/opt/example/.env"][1] == "600"
     assert server.files["/tmp/example-migrate.env"] == ("EXAMPLE_DATABASE_URL=fixture-owner-url\n", "600")
     assert "run rm -f /tmp/example-migrate.env" in server.log
+
+
+class FlakyLoad(FakeServer):
+    """`docker load` fails the first `failures` times, as a racing containerd GC would make it."""
+
+    def __init__(self, failures: int) -> None:
+        super().__init__(_platform_ready())
+        self.failures = failures
+
+    def run(self, command: str, *, stdin: bytes | None = None, check: bool = True) -> str:
+        if "docker load" in command and self.failures:
+            self.failures -= 1
+            self.log.append(f"run {command}")
+            raise DeployError("failed commit on ref: lease does not exist")
+        return super().run(command, stdin=stdin, check=check)
+
+
+def test_docker_load_is_locked_and_retried() -> None:
+    server = FlakyLoad(failures=2)
+    _app(server).deploy()
+    loads = [entry for entry in server.log if "docker load" in entry]
+    assert len(loads) == 3 and all("flock -w 300 /run/vps-infra-images.lock docker load" in e for e in loads)
+    prune = next(entry for entry in server.log if "image prune" in entry)
+    assert "flock -w 300 /run/vps-infra-images.lock docker image prune" in prune
+    assert "run rm -f /tmp/example-image.tar.gz" in server.log
+
+
+def test_docker_load_gives_up_after_three_tries() -> None:
+    server = FlakyLoad(failures=5)
+    with pytest.raises(DeployError, match="lease does not exist"):
+        _app(server).deploy()
+    assert len([entry for entry in server.log if "docker load" in entry]) == 3
 
 
 def test_same_image_is_not_uploaded_again() -> None:

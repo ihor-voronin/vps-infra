@@ -40,6 +40,11 @@ from pathlib import Path
 from vpslib import SLUG, DeployError, Server, ensure_plaintext, https_ok, log, wait_for
 
 CADDY = "docker exec edge-caddy caddy {action} --config /etc/caddy/Caddyfile --adapter caddyfile"
+#: One project's `docker image prune` must not run while another's `docker load` is ingesting
+#: blobs (containerd then fails with "lease does not exist"): both take this lock on the server.
+IMAGES_LOCK = "flock -w 300 /run/vps-infra-images.lock"
+#: A `docker load` that still fails is tried again after a pause (a transient containerd error).
+LOAD_ATTEMPTS = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -215,7 +220,17 @@ class AppDeploy:
             self.save(self.project.image, archive)
             remote = f"/tmp/{self.project.slug}-image.tar.gz"
             self.server.put(archive, remote)
-        self.server.run(f"docker load -i {remote} && rm -f {remote}")
+        for attempt in range(1, LOAD_ATTEMPTS + 1):
+            try:
+                self.server.run(f"{IMAGES_LOCK} docker load -i {remote}")
+                break
+            except DeployError as error:
+                if attempt == LOAD_ATTEMPTS:
+                    self.server.run(f"rm -f {remote}", check=False)
+                    raise
+                log(f"docker load failed (attempt {attempt} of {LOAD_ATTEMPTS}), trying again: {error}")
+                self.sleep(10)
+        self.server.run(f"rm -f {remote}", check=False)
         self.server.write(f"{self.project.home}/IMAGE_ID", image_id)
 
     # 3 -------------------------------------------------------------------------------
@@ -256,7 +271,7 @@ class AppDeploy:
         self.server.run(
             f"cd {self.project.home} && DEPLOY_IMAGE={shlex.quote(self.project.image)}"
             f" docker compose -p {self.project.slug} -f compose.yml up -d --remove-orphans"
-            " && docker image prune -f >/dev/null"
+            f" && {IMAGES_LOCK} docker image prune -f >/dev/null"
         )
 
     # 6 -------------------------------------------------------------------------------
