@@ -104,12 +104,13 @@ each project (dnd-sheet, …)
   the PDF render now runs in a short-lived child process (steady ~45 MiB lower), then
   384m after a week of prod numbers (dnd-sheet's plan). stats.voronin.app (monitoring)
   adds 896 MB of limits in its stage 2 (Grafana 320m: at 256m it kept re-reading its
-  binary from disk), 2880 MB in all. home.voronin.app adds 256 MB (expected ~90–120 MB
-  idle, ~180 MB peak): 3136 MB in all. stats' stages 3–4 (Umami 320m, GlitchTip 384m)
-  bring stats to 1600 MB and all limits to ~4.1 GB of the ~5.1 GB ceiling: room for about
-  1 GB more (homebrew, lol). Swap is a safety net, not speed: rule 2 (real use) is what a
-  bigger box is for. Real use with stats
-  stage 3 live: ~910 MB of ~2.1 GB.
+  binary from disk), 2880 MB in all. home.voronin.app adds 768 MB: home-app 256m and
+  home-dtek 512m (it opens headless Chromium for a few seconds at most every 5 minutes;
+  ~60 MB idle, ~300 MB peak). stats' stages 3–4 (Umami 320m, GlitchTip 384m) bring stats
+  to 1600 MB and all limits to ~4.35 GB of the ~5.1 GB ceiling; homebrew (192m) and lol
+  (256m) would make ~4.8 GB, leaving ~0.3 GB. Swap is a safety net, not speed: rule 2
+  (real use) is what a bigger box is for. Real use with stats stage 3 live: ~910 MB of
+  ~2.1 GB.
 - **Connections.** `max_connections = 40` for all projects (3 reserved for the superuser).
   Every app role has CONNECTION LIMIT 10, every owner role 5, unless its project sets
   `owner_connection_limit` (1–20) because its app runs as the owner: stats has 15
