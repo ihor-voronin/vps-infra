@@ -172,10 +172,13 @@ here; HTTP/3, compression and HSTS come from the edge Caddy and the sites. What 
 
 - **DNSSEC** on (DNS → Settings); the domain is at Cloudflare Registrar, so the DS record
   at the `.app` registry is Cloudflare's job.
-- **CAA** (`cloudflare_dns_record.caa` in `terraform/dns.tf`): only `letsencrypt.org` may
-  issue, `iodef` to security@. Every certificate on the edge is Let's Encrypt; Caddy has
-  no ACME email, so its ZeroSSL fallback is off anyway. Cloudflare adds the CAs of its own
-  Universal SSL certificate by itself. A new CA for the edge means a new `issue` record first.
+- **CAA** (`cloudflare_dns_record.caa` in `terraform/dns.tf`): ours is `issue
+  "letsencrypt.org"` and `iodef` to security@. Every certificate on the edge is Let's
+  Encrypt; Caddy has no ACME email, so its ZeroSSL fallback is off anyway. While Universal
+  SSL is on, Cloudflare publishes its own CAs next to it, hidden from the dashboard
+  (`issue` and `issuewild` for comodoca.com, digicert.com, letsencrypt.org, pki.goog,
+  ssl.com): five CAs may issue, not every CA in the world. A new CA for the edge means a
+  new `issue` record first.
 - **Certificate Transparency Monitoring** on (SSL/TLS → Edge Certificates): Cloudflare
   mails the account when any CA logs a certificate for the domain.
 - **security.txt** (RFC 9116) on every site at `/.well-known/security.txt`, from the same

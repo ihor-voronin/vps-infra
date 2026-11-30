@@ -33,7 +33,8 @@ moved {
 # CAA: only Let's Encrypt may issue certificates for the zone and its subdomains: the edge Caddy's
 # only ACME issuer (all live certificates are Let's Encrypt; no ACME email is set, so Caddy's
 # ZeroSSL fallback is off). Any other CA must refuse. iodef: where a CA may report a refused
-# request. Cloudflare adds the CAs of its own Universal SSL certificate by itself.
+# request. While Universal SSL is on, Cloudflare also publishes its own CAs (comodoca.com,
+# digicert.com, pki.goog, ssl.com; issue and issuewild) next to these, by itself.
 locals {
   caa_records = {
     issue = "letsencrypt.org"
