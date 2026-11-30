@@ -98,7 +98,10 @@ each project (dnd-sheet, …)
 
   Before adding a project, check both with its `mem_limit` and its expected use. When
   real use nears 2.1 GB, it's time for a bigger box. On 2026-11-30 the limits came to
-  2240 MB (dndsheet 768, id 704, pg 512, kv 128, edge 128) and real use to ~600 MB.
+  1984 MB (dndsheet 512, id 704, pg 512, kv 128, edge 128) and real use to ~550 MB.
+  dndsheet went from 768m to 512m on its measured worst case (~270 MB with a heavy PDF);
+  next, the PDF render moves to a short-lived child process, then 384m after a week of
+  prod numbers (dnd-sheet's plan).
 
 ### Valkey: queues, cache, locks, pub/sub
 
