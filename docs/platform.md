@@ -273,6 +273,20 @@ When a file changes (a new CI job), edit the existing ruleset to match.
 4. First deploy. Check `/healthz`, a backup the next morning, and the restore check at the
    end of the week.
 
+**Protection, the same in every repository** (owner decision 2026-11-29; dnd-sheet,
+vps-infra and voronin.app.id have it):
+
+- `.github/rulesets/main.json`: main changes only through a PR whose required checks are that
+  repository's CI jobs, up to date with main, conversations resolved, squash only, linear
+  history, no force-push or deletion. Nobody bypasses it.
+- `.github/rulesets/main-merge.json`: blocks every update of main; the only bypass is the
+  Repository admin role (`actor_id` 5), through a PR only. Only the owner merges.
+- `.github/rulesets/release-tags.json`: only where the repository has `v*` tags (here).
+- Import each file once: Settings → Rules → Rulesets → New ruleset → Import a ruleset.
+- The deploy environment (`production`; `platform` here) has **no required reviewers**: only
+  the owner can merge into main, so a second approval adds nothing. It keeps the rule
+  "deploys from main only".
+
 About an hour of wiring once the platform exists.
 
 ## 7. Removing a project
