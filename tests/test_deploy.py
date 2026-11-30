@@ -541,14 +541,15 @@ def test_platform_edge_uploads_each_projects_status_pages(tmp: Path) -> None:
     projects = [
         deploy_platform.Project("dndsheet", "dnd.example.com", True, "", brand="dnd"),
         deploy_platform.Project("id", "id.example.com", True, ""),
-        deploy_platform.Project("stats", "stats.example.com", True, ""),  # no pages of its own
+        deploy_platform.Project("stats", "stats.example.com", True, ""),
+        deploy_platform.Project("newbie", "newbie.example.com", False, ""),  # no pages of its own
     ]
     dry = FakeServer({"tfvars": ""})
     platform = deploy_platform.Platform(dry, projects, root=tmp)
     platform._secret = lambda relative, placeholder: placeholder  # type: ignore[method-assign]
     platform.edge()
     pages = tmp / "edge" / "status-pages"
-    for slug, brand in (("dndsheet", "dnd"), ("id", "id"), ("stats", "voronin")):
+    for slug, brand in (("dndsheet", "dnd"), ("id", "id"), ("stats", "stats"), ("newbie", "voronin")):
         for page in ("502.html", "503.html", "504.html", "deploy.html"):
             content, _ = dry.files[f"/opt/edge/status/{slug}/{page}"]
             assert content == (pages / brand / page).read_text(encoding="utf-8")
