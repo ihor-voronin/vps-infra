@@ -103,8 +103,10 @@ each project (dnd-sheet, …)
   the PDF render now runs in a short-lived child process (steady ~45 MiB lower), then
   384m after a week of prod numbers (dnd-sheet's plan). stats.voronin.app (monitoring)
   adds 896 MB of limits in its stage 2 (Grafana 320m: at 256m it kept re-reading its
-  binary from disk), 2880 MB in all; its full stack later, with Umami and GlitchTip,
-  ~1648 MB, about 3.6 GB in all. Real use with stats stage 2 live: ~890 MB.
+  binary from disk), 2880 MB in all. home.voronin.app adds 256 MB (expected ~90–120 MB
+  idle, ~180 MB peak): 3136 MB in all. stats' full stack later, with Umami and GlitchTip,
+  adds ~752 MB more: about 3.9 GB, close to the 4.1 GB ceiling. Real use with stats stage
+  2 live: ~890 MB.
 - **Monitoring** (stats.voronin.app, from 2026-11-30). What the platform gives it:
   - `pg_monitor = true` in `projects/stats.toml`: `stats_app` is a member of `pg_monitor`
     and reads the statistics of every database (sizes, connections, `pg_stat_statements`
