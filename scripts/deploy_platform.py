@@ -47,6 +47,8 @@ class Project:
     default: bool = False
     #: Its own Valkey database (and a Valkey user named after the slug); None: no Valkey.
     valkey_db: int | None = None
+    #: <slug>_app is also a member of pg_monitor (statistics of every database, no data).
+    pg_monitor: bool = False
 
 
 def load_projects(folder: Path) -> list[Project]:
@@ -67,7 +69,15 @@ def load_projects(folder: Path) -> list[Project]:
         if valkey_db is not None and (type(valkey_db) is not int or valkey_db not in VALKEY_DBS):
             raise DeployError(f"{file.name}: valkey_db must be a whole number from 1 to {VALKEY_DBS[-1]}")
         projects.append(
-            Project(slug, domain, bool(data.get("database", False)), key, bool(data.get("default", False)), valkey_db)
+            Project(
+                slug,
+                domain,
+                bool(data.get("database", False)),
+                key,
+                bool(data.get("default", False)),
+                valkey_db,
+                bool(data.get("pg_monitor", False)),
+            )
         )
     if sum(project.default for project in projects) > 1:
         raise DeployError("only one project may have `default = true`")
@@ -77,12 +87,13 @@ def load_projects(folder: Path) -> list[Project]:
     return projects
 
 
-def psql_script(slug: str, passwords: dict[str, str], sql: str) -> str:
+def psql_script(slug: str, passwords: dict[str, str], sql: str, *, pg_monitor: bool = False) -> str:
     """create-project.sql with its variables set in the script itself: nothing on the command line."""
     owner, app = passwords.get("OWNER_PASSWORD", ""), passwords.get("APP_PASSWORD", "")
     if not (PASSWORD.match(owner) and PASSWORD.match(app)):
         raise DeployError(f"secrets/projects/{slug}.env: OWNER_PASSWORD and APP_PASSWORD missing or malformed")
     header = f"\\set project {slug}\n\\set owner_password '{owner}'\n\\set app_password '{app}'\n"
+    header += f"\\set pg_monitor {'on' if pg_monitor else 'off'}\n"
     return header + sql
 
 
@@ -176,7 +187,7 @@ class Platform:
             log(f"databases: {project.slug}")
             dummy = "x" * 32
             passwords = self._secret(f"projects/{project.slug}.env", {"OWNER_PASSWORD": dummy, "APP_PASSWORD": dummy})
-            script = psql_script(project.slug, passwords, sql)
+            script = psql_script(project.slug, passwords, sql, pg_monitor=project.pg_monitor)
             self.server.run("docker exec -i pg psql -U postgres -v ON_ERROR_STOP=1 -q -f -", stdin=script.encode())
 
     def valkey(self) -> None:

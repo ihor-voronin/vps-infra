@@ -49,6 +49,9 @@ sysctl -q -p /etc/sysctl.d/90-valkey.conf
 ufw allow 22/tcp
 ufw allow 80/tcp
 ufw allow 443/tcp
+# stats.voronin.app: node_exporter runs in the host network and listens on its bridge's
+# gateway only; its VictoriaMetrics (on bridge br-stats, 172.30.0.0/24) scrapes it there.
+ufw allow in on br-stats to 172.30.0.1 port 9100 proto tcp
 ufw --force enable
 
 # Platform folders (filled by scripts/deploy_platform.py).

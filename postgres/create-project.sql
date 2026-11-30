@@ -12,6 +12,12 @@
 -- Other projects' roles can't connect to this database (CONNECT is revoked from PUBLIC).
 
 \set app :project '_app'
+-- pg_monitor on: the app role also reads the statistics of every database (a monitoring
+-- project, projects/<slug>.toml `pg_monitor = true`); off by default, and revoked again.
+\if :{?pg_monitor}
+\else
+\set pg_monitor off
+\endif
 
 SELECT format('CREATE ROLE %I LOGIN', :'project')
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'project') \gexec
@@ -23,6 +29,11 @@ SELECT format('ALTER ROLE %I NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION C
 SELECT format('ALTER ROLE %I NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION CONNECTION LIMIT 10 PASSWORD %L',
               :'app', :'app_password') \gexec
 SELECT format('ALTER ROLE %I SET statement_timeout = %L', :'app', '30s') \gexec
+\if :pg_monitor
+SELECT format('GRANT pg_monitor TO %I', :'app') \gexec
+\else
+SELECT format('REVOKE pg_monitor FROM %I', :'app') \gexec
+\endif
 
 SELECT format('CREATE DATABASE %I OWNER %I TEMPLATE template0 ENCODING %L LOCALE_PROVIDER builtin BUILTIN_LOCALE %L',
               :'project', :'project', 'UTF8', 'C.UTF-8')

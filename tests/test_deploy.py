@@ -356,6 +356,9 @@ def test_psql_script_refuses_odd_passwords() -> None:
     good = {"OWNER_PASSWORD": "a" * 32, "APP_PASSWORD": "b" * 32}
     script = deploy_platform.psql_script("dndsheet", good, "SELECT 1;\n")
     assert script.startswith("\\set project dndsheet\n")
+    assert "\\set pg_monitor off\n" in script
+    assert "\\set pg_monitor on\n" in deploy_platform.psql_script("stats", good, "", pg_monitor=True)
+    assert [p.pg_monitor for p in deploy_platform.load_projects(ROOT / "projects") if p.slug == "stats"] == [True]
     with pytest.raises(DeployError):
         deploy_platform.psql_script("dndsheet", {**good, "APP_PASSWORD": "x'; DROP ROLE postgres; --"}, "")
 

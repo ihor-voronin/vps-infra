@@ -101,7 +101,19 @@ each project (dnd-sheet, …)
   1984 MB (dndsheet 512, id 704, pg 512, kv 128, edge 128) and real use to ~550 MB.
   dndsheet went from 768m to 512m on its measured worst case (~270 MB with a heavy PDF);
   next, the PDF render moves to a short-lived child process, then 384m after a week of
-  prod numbers (dnd-sheet's plan).
+  prod numbers (dnd-sheet's plan). stats.voronin.app (monitoring) adds 832 MB of limits
+  in its stage 2 (~350 MB real), 2816 MB in all; its full stack later, with Umami and
+  GlitchTip, ~1552 MB (~800 MB real), about 3.5 GB in all.
+- **Monitoring** (stats.voronin.app, from 2026-11-30). What the platform gives it:
+  - `pg_monitor = true` in `projects/stats.toml`: `stats_app` is a member of `pg_monitor`
+    and reads the statistics of every database (sizes, connections, `pg_stat_statements`
+    with query texts), never their data: `CONNECT` to other databases stays revoked. Any
+    project can have the flag; it's off by default, and turning it off revokes the role.
+  - The edge Caddy's metrics (`metrics { per_host }`) on `http://edge-caddy:2020/metrics`,
+    reachable only on the `edge` network (the port isn't published).
+  - A ufw rule (bootstrap): node_exporter runs in the host network and listens only on
+    172.30.0.1:9100, the gateway of the project's bridge `br-stats` (172.30.0.0/24);
+    only that bridge may reach it.
 
 ### Valkey: queues, cache, locks, pub/sub
 
