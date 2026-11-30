@@ -361,17 +361,20 @@ def test_psql_script_refuses_odd_passwords() -> None:
 
 
 def test_platform_deploy_uses_the_committed_secrets(tmp: Path) -> None:
-    for folder in ("postgres", "edge", "projects"):
+    for folder in ("postgres", "valkey", "edge", "projects"):
         shutil.copytree(ROOT / folder, tmp / folder)
     (tmp / "secrets" / "projects").mkdir(parents=True)
     (tmp / "secrets" / "terraform").mkdir()
     (tmp / "secrets" / "postgres.env").write_text("POSTGRES_PASSWORD=super\n", encoding="utf-8")
+    (tmp / "secrets" / "valkey.env").write_text(f"VALKEY_ADMIN_PASSWORD={'k' * 32}\n", encoding="utf-8")
     for project in (tmp / "projects").glob("*.toml"):  # every project with a database needs its passwords
         (tmp / "secrets" / "projects" / f"{project.stem}.env").write_text(
             f"OWNER_PASSWORD={'o' * 32}\nAPP_PASSWORD={'a' * 32}\n", encoding="utf-8"
         )
     (tmp / "secrets" / "terraform" / "terraform.tfvars").write_text('server_ip = "203.0.113.10"\n', encoding="utf-8")
-    server = FakeServer({"Health.Status": "healthy", "authorized_keys": "ssh-ed25519 AAAAplatform root\n"})
+    server = FakeServer(
+        {"Health.Status": "healthy", "authorized_keys": "ssh-ed25519 AAAAplatform root\n", "valkey-cli": "OK\nOK"}
+    )
     projects = deploy_platform.load_projects(tmp / "projects")
     deploy_platform.Platform(server, projects, root=tmp).deploy()
     assert server.files["/opt/pg/.env"] == ("POSTGRES_PASSWORD=super\n", "600")
@@ -411,6 +414,80 @@ def test_platform_dry_run_cli(capsys: pytest.CaptureFixture[str]) -> None:
     assert deploy_platform.main(["--dry-run", "--steps", "nope"]) == 1
 
 
+def _valkey_root(tmp: Path, *projects: tuple[str, int | None]) -> Path:
+    """A repository copy with the valkey/ files, the admin password and the given projects."""
+    shutil.copytree(ROOT / "valkey", tmp / "valkey")
+    (tmp / "projects").mkdir()
+    (tmp / "secrets" / "projects").mkdir(parents=True)
+    (tmp / "secrets" / "valkey.env").write_text(f"VALKEY_ADMIN_PASSWORD={'k' * 32}\n", encoding="utf-8")
+    for slug, db in projects:
+        line = f"valkey_db = {db}\n" if db is not None else ""
+        (tmp / "projects" / f"{slug}.toml").write_text(
+            f'slug = "{slug}"\ndomain = "{slug}.example.com"\n{line}', encoding="utf-8"
+        )
+        (tmp / "secrets" / "projects" / f"{slug}.env").write_text(
+            f"VALKEY_PASSWORD={slug[0] * 32}\n", encoding="utf-8"
+        )
+    return tmp
+
+
+def test_valkey_acl_locks_each_project_to_its_database() -> None:
+    acl = deploy_platform.valkey_acl("k" * 32, [("beta", 2, "b" * 32), ("alpha", 1, "a" * 32)])
+    lines = acl.splitlines()
+    assert "user default off resetpass -@all" in lines
+    alpha = next(line for line in lines if line.startswith("user alpha "))
+    assert "resetdbs db=1 " in alpha and "&alpha:*" in alpha and alpha.endswith("+@all -@dangerous")
+    assert lines.index(alpha) < lines.index(next(line for line in lines if line.startswith("user beta ")))
+    assert "a" * 32 not in acl and "k" * 32 not in acl  # hashes only
+    with pytest.raises(DeployError, match="alpha"):
+        deploy_platform.valkey_acl("k" * 32, [("alpha", 1, "short")])
+    with pytest.raises(DeployError, match="admin"):
+        deploy_platform.valkey_acl("", [])
+
+
+def test_load_projects_checks_valkey_db(tmp: Path) -> None:
+    root = _valkey_root(tmp, ("alpha", 1), ("beta", None))
+    assert [p.valkey_db for p in deploy_platform.load_projects(root / "projects")] == [1, None]
+    beta = root / "projects" / "beta.toml"
+    for bad in ("0", "32", "true", '"1"'):
+        beta.write_text(f'slug = "beta"\ndomain = "b.example.com"\nvalkey_db = {bad}\n', encoding="utf-8")
+        with pytest.raises(DeployError, match="valkey_db must be"):
+            deploy_platform.load_projects(root / "projects")
+    beta.write_text('slug = "beta"\ndomain = "b.example.com"\nvalkey_db = 1\n', encoding="utf-8")
+    with pytest.raises(DeployError, match="same valkey_db"):
+        deploy_platform.load_projects(root / "projects")
+
+
+def test_platform_valkey_step(tmp: Path) -> None:
+    root = _valkey_root(tmp, ("alpha", 1), ("beta", None))
+    projects = deploy_platform.load_projects(root / "projects")
+    server = FakeServer({"Health.Status": "healthy", "valkey-cli": "OK\nOK"})
+    deploy_platform.Platform(server, projects, root=root).valkey()
+    acl = server.files["/opt/kv/users.acl"][0]
+    assert "user alpha on #" in acl and "db=1" in acl and "user beta" not in acl
+    load = next(content for key, (content, _) in server.files.items() if key.startswith("stdin:"))
+    assert load == f"AUTH admin {'k' * 32}\nACL LOAD\n"  # the password over stdin, never on argv
+    assert not any("k" * 32 in line for line in server.log)
+    assert not any("restart" in line for line in server.log)  # first deploy: nothing to compare
+
+
+def test_platform_valkey_restarts_only_when_the_config_changed(tmp: Path) -> None:
+    root = _valkey_root(tmp)
+    config = lf((root / "valkey" / "valkey.conf").read_text(encoding="utf-8"))
+    same = deploy_platform.hashlib.sha256(config.encode()).hexdigest()
+    for remote, restarts in ((same, False), ("0" * 64, True)):
+        server = FakeServer({"sha256sum": remote, "Health.Status": "healthy", "valkey-cli": "OK\nOK"})
+        deploy_platform.Platform(server, [], root=root).valkey()
+        assert any("docker compose restart valkey" in line for line in server.log) is restarts
+
+
+def test_platform_valkey_refuses_a_failed_acl_load(tmp: Path) -> None:
+    root = _valkey_root(tmp)
+    server = FakeServer({"Health.Status": "healthy", "valkey-cli": "WRONGPASS invalid username-password pair"})
+    with pytest.raises(DeployError, match="ACL LOAD failed"):
+        deploy_platform.Platform(server, [], root=root).valkey()
+
+
 # --- secrets ------------------------------------------------------------------------------
 
 
@@ -435,6 +512,39 @@ def test_new_project_secrets_writes_matching_copies(tmp: Path) -> None:
         new_project_secrets.write_secrets("myproj", app, "MYPROJ_DATABASE_URL", rotate=False, root=platform)
     new_project_secrets.write_secrets("myproj", app, "MYPROJ_DATABASE_URL", rotate=True, root=platform)
     assert read_env(platform / "secrets" / "projects" / "myproj.env") != passwords
+
+
+def test_new_project_secrets_adds_valkey_without_touching_the_database(tmp: Path) -> None:
+    platform, app = tmp / "vps-infra", tmp / "myproj"
+    _encrypted(platform / "secrets")
+    _encrypted(app / "deploy" / "secrets")
+    (platform / "projects").mkdir()
+    toml = platform / "projects" / "myproj.toml"
+    toml.write_text('slug = "myproj"\ndomain = "m.example.com"\n', encoding="utf-8")
+    new_project_secrets.write_secrets("myproj", app, "MYPROJ_DATABASE_URL", rotate=False, root=platform)
+    before = read_env(platform / "secrets" / "projects" / "myproj.env")
+
+    def valkey(rotate: bool = False) -> None:
+        new_project_secrets.write_secrets(
+            "myproj", app, valkey_url_env="MYPROJ_VALKEY_URL", rotate=rotate, root=platform
+        )
+
+    with pytest.raises(DeployError, match="valkey_db"):
+        valkey()
+    toml.write_text('slug = "myproj"\ndomain = "m.example.com"\nvalkey_db = 7\n', encoding="utf-8")
+    valkey()
+    after = read_env(platform / "secrets" / "projects" / "myproj.env")
+    assert {key: after[key] for key in before} == before
+    url = read_env(app / "deploy" / "secrets" / "valkey.env")["MYPROJ_VALKEY_URL"]
+    assert url == f"redis://myproj:{after['VALKEY_PASSWORD']}@kv:6379/7"
+    with pytest.raises(DeployError, match="--rotate"):
+        valkey()
+    valkey(rotate=True)
+    rotated = read_env(platform / "secrets" / "projects" / "myproj.env")
+    assert rotated["VALKEY_PASSWORD"] != after["VALKEY_PASSWORD"]
+    assert rotated["APP_PASSWORD"] == before["APP_PASSWORD"]
+    with pytest.raises(DeployError, match="nothing to do"):
+        new_project_secrets.write_secrets("myproj", app, rotate=False, root=platform)
 
 
 def test_new_project_secrets_refuses_unencrypted_folders(tmp: Path) -> None:

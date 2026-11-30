@@ -1,34 +1,39 @@
 #!/usr/bin/env python3
-"""Deploy the shared part of the VPS: PostgreSQL, project databases, Caddy, keys, backups.
+"""Deploy the shared part of the VPS: PostgreSQL, project databases, Valkey, Caddy, keys, backups.
 
 Terraform (bootstrap, DNS) runs separately: scripts/terraform.py. This script is stateless,
 like the app deploy: every run brings the server to what's in this repository.
 
     python scripts/deploy_platform.py --dry-run          # print every step, touch nothing
     python scripts/deploy_platform.py                    # all steps
-    python scripts/deploy_platform.py --steps databases  # only some: postgres,databases,edge,keys,cron
+    python scripts/deploy_platform.py --steps databases  # only some: postgres,databases,valkey,edge,keys,cron
 
 Steps, in order (docs/platform.md § 5):
 1. postgres   /opt/pg: compose, configs, .env; `docker compose up -d`; wait for healthy
 2. databases  every project with `database = true`: create-project.sql with its passwords
-3. edge       /opt/edge: compose, Caddyfile, .env; `up -d`; caddy validate + reload
-4. keys       the managed block of /root/.ssh/authorized_keys: one deploy key per project
-5. cron       nightly backup, weekly restore check
+3. valkey     /opt/kv: compose, valkey.conf, users.acl (a user + database per project with
+              `valkey_db`); `up -d`; restart if valkey.conf changed; wait for healthy; ACL LOAD
+4. edge       /opt/edge: compose, Caddyfile, .env; `up -d`; caddy validate + reload
+5. keys       the managed block of /root/.ssh/authorized_keys: one deploy key per project
+6. cron       nightly backup, weekly restore check
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from vpslib import PASSWORD, SLUG, DeployError, Server, is_encrypted, log, read_env, read_tfvars, wait_for
+from vpslib import PASSWORD, SLUG, DeployError, Server, is_encrypted, lf, log, read_env, read_tfvars, wait_for
 
 ROOT = Path(__file__).resolve().parents[1]
 SECRETS = ROOT / "secrets"
-STEPS = ("postgres", "databases", "edge", "keys", "cron")
+STEPS = ("postgres", "databases", "valkey", "edge", "keys", "cron")
+#: Valkey databases a project may get; 0 is nobody's (valkey/valkey.conf: `databases 32`).
+VALKEY_DBS = range(1, 32)
 BEGIN = "# >>> vps-infra: project deploy keys (managed, do not edit by hand)"
 END = "# <<< vps-infra: project deploy keys"
 
@@ -40,6 +45,8 @@ class Project:
     database: bool
     deploy_key: str
     default: bool = False
+    #: Its own Valkey database (and a Valkey user named after the slug); None: no Valkey.
+    valkey_db: int | None = None
 
 
 def load_projects(folder: Path) -> list[Project]:
@@ -56,11 +63,17 @@ def load_projects(folder: Path) -> list[Project]:
         key = str(data.get("deploy_key", "")).strip()
         if key and not key.startswith(("ssh-ed25519 ", "ssh-rsa ", "ecdsa-")):
             raise DeployError(f"{file.name}: deploy_key must be an OpenSSH public key")
+        valkey_db = data.get("valkey_db")
+        if valkey_db is not None and (type(valkey_db) is not int or valkey_db not in VALKEY_DBS):
+            raise DeployError(f"{file.name}: valkey_db must be a whole number from 1 to {VALKEY_DBS[-1]}")
         projects.append(
-            Project(slug, domain, bool(data.get("database", False)), key, bool(data.get("default", False)))
+            Project(slug, domain, bool(data.get("database", False)), key, bool(data.get("default", False)), valkey_db)
         )
     if sum(project.default for project in projects) > 1:
         raise DeployError("only one project may have `default = true`")
+    taken = [project.valkey_db for project in projects if project.valkey_db is not None]
+    if len(taken) != len(set(taken)):
+        raise DeployError("two projects have the same valkey_db: each needs its own")
     return projects
 
 
@@ -71,6 +84,32 @@ def psql_script(slug: str, passwords: dict[str, str], sql: str) -> str:
         raise DeployError(f"secrets/projects/{slug}.env: OWNER_PASSWORD and APP_PASSWORD missing or malformed")
     header = f"\\set project {slug}\n\\set owner_password '{owner}'\n\\set app_password '{app}'\n"
     return header + sql
+
+
+def valkey_acl(admin_password: str, users: list[tuple[str, int, str]]) -> str:
+    """users.acl for /opt/kv: `default` off, an admin, one user per project (slug, db, password).
+
+    A project's user sees only its own database and its own `<slug>:*` pub/sub channels, and
+    has every command except @dangerous (FLUSHALL, KEYS, CONFIG, ACL, DEBUG, SHUTDOWN, …).
+    Passwords go in as SHA-256 hashes: nothing on the server's disk can be replayed.
+    """
+    for name, secret in (("admin", admin_password), *((slug, secret) for slug, _, secret in users)):
+        if not PASSWORD.match(secret):
+            raise DeployError(f"the Valkey password of {name} is missing or malformed")
+
+    def digest(secret: str) -> str:
+        return hashlib.sha256(secret.encode()).hexdigest()
+
+    # No comment lines: Valkey refuses an ACL file with anything but `user` lines.
+    lines = [
+        "user default off resetpass -@all",
+        f"user admin on #{digest(admin_password)} alldbs ~* &* +@all",
+    ]
+    lines += [
+        f"user {slug} on #{digest(secret)} resetdbs db={db} ~* resetchannels &{slug}:* +@all -@dangerous"
+        for slug, db, secret in sorted(users)
+    ]
+    return "\n".join(lines) + "\n"
 
 
 def merge_authorized_keys(current: str, keys: dict[str, str]) -> str:
@@ -139,6 +178,43 @@ class Platform:
             passwords = self._secret(f"projects/{project.slug}.env", {"OWNER_PASSWORD": dummy, "APP_PASSWORD": dummy})
             script = psql_script(project.slug, passwords, sql)
             self.server.run("docker exec -i pg psql -U postgres -v ON_ERROR_STOP=1 -q -f -", stdin=script.encode())
+
+    def valkey(self) -> None:
+        log("valkey: /opt/kv")
+        admin = self._secret("valkey.env", {"VALKEY_ADMIN_PASSWORD": "x" * 32}).get("VALKEY_ADMIN_PASSWORD", "")
+        users = []
+        for project in self.projects:
+            if project.valkey_db is None:
+                continue
+            secret = self._secret(f"projects/{project.slug}.env", {"VALKEY_PASSWORD": "x" * 32})
+            users.append((project.slug, project.valkey_db, secret.get("VALKEY_PASSWORD", "")))
+        acl = valkey_acl(admin, users)
+        config = self._file("valkey/valkey.conf")
+        local = hashlib.sha256(lf(config).encode()).hexdigest()
+        remote = self.server.run("sha256sum /opt/kv/valkey.conf 2>/dev/null | cut -d' ' -f1", check=False)
+        self.server.run("mkdir -p /opt/kv/data")
+        self.server.write("/opt/kv/compose.yml", self._file("valkey/compose.yml"))
+        self.server.write("/opt/kv/valkey.conf", config)
+        self.server.write("/opt/kv/users.acl", acl)
+        self.server.run("cd /opt/kv && docker compose up -d")
+        if remote and remote != local:
+            log("valkey: valkey.conf changed, restarting (the AOF keeps the data)")
+            self.server.run("cd /opt/kv && docker compose restart valkey")
+        healthy = wait_for(
+            lambda: (
+                self.server.dry_run
+                or self.server.run("docker inspect -f '{{.State.Health.Status}}' kv", check=False) == "healthy"
+            ),
+            attempts=30,
+            delay=2,
+        )
+        if not healthy:
+            raise DeployError("valkey did not become healthy: docker logs kv")
+        # The running server rereads users.acl; the admin password goes over stdin, never argv.
+        reply = self.server.run("docker exec -i kv valkey-cli", stdin=f"AUTH admin {admin}\nACL LOAD\n".encode())
+        if not self.server.dry_run and reply.split() != ["OK", "OK"]:
+            raise DeployError(f"valkey: ACL LOAD failed: {reply}")
+        log(f"valkey: users {', '.join(slug for slug, _, _ in sorted(users)) or 'none (admin only)'}")
 
     def edge(self) -> None:
         log("edge: /opt/edge")

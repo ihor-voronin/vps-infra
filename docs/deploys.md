@@ -149,6 +149,23 @@ networks:
 `deploy/site.caddy` is today's `Caddyfile.tftpl` block, unchanged apart from
 `reverse_proxy dndsheet-app:8000`.
 
+**A project that uses Valkey** (queues, cache; [platform.md § 3](platform.md#valkey-queues-cache-locks-pubsub))
+adds three things, after `valkey_db = N` and `new_project_secrets.py --valkey-url-env` here:
+
+```toml
+[files]
+"valkey.env" = "deploy/secrets/valkey.env"     # <SLUG>_VALKEY_URL=redis://<slug>:…@kv:6379/<N>
+```
+
+```yaml
+    env_file: [.env, database.env, valkey.env]
+    networks: [edge, pg, kv]
+networks:
+  kv: { external: true }
+```
+
+Cache keys get a TTL (`SET … EX`); queue keys don't, so they are never evicted.
+
 `.github/workflows/deploy.yml`:
 
 ```yaml

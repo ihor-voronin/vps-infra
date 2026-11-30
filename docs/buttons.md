@@ -47,11 +47,12 @@ nothing the second time.
 
 | Choice | What it does on the server | When to press it | Downtime |
 | --- | --- | --- | --- |
-| `all` | the five steps below, in this order: postgres, databases, edge, keys, cron | after a change to several of them | as the steps |
+| `all` | the six steps below, in this order: postgres, databases, valkey, edge, keys, cron | after a change to several of them | as the steps |
 | `edge` | writes `/opt/edge/compose.yml`, `Caddyfile` and `.env` (the server IP, the default site for the bare IP), `docker compose up -d`, `caddy validate`, `caddy reload`. The projects' site files in `/opt/edge/sites/` stay as their deploys wrote them | `edge/` changed: a global Caddy option, the Caddy image, a new default site | none for a config change (reload). A new image or compose change recreates the container: seconds for every site |
 | `keys` | rewrites only the managed block of `/root/.ssh/authorized_keys` with the `deploy_key` of every `projects/*.toml`. Lines outside the block (the platform key) stay. Refuses to write an empty file | a project added, removed, or its deploy key rotated | none |
 | `postgres` | writes `/opt/pg/`: compose, `postgresql.conf`, `pg_hba.conf`, `create-project.sql`, `backup.sh`, `.env` with the superuser password from `secrets/postgres.env`. `docker compose up -d`, waits for healthy | the PostgreSQL configs or image changed | none unless compose or the image changed (a restart: seconds for every database) |
 | `databases` | for every project with `database = true`: `create-project.sql` with the passwords from `secrets/projects/<slug>.env`. Creates or updates the two roles, the database and the grants, and resets the passwords to the committed ones | a new project with a database; rotated passwords | none |
+| `valkey` | writes `/opt/kv/`: compose, `valkey.conf`, and `users.acl` generated from every project with `valkey_db` (passwords from `secrets/projects/<slug>.env` as SHA-256 hashes; the admin from `secrets/valkey.env`). `docker compose up -d`, a restart only if `valkey.conf` changed, waits for healthy, then `ACL LOAD` | a project added or removed Valkey; rotated Valkey passwords; the Valkey config or image changed | none for users (`ACL LOAD`). A changed `valkey.conf`, compose or image restarts it: seconds, the queues are kept (AOF) |
 | `cron` | `/opt/pg/backup.env` (from `secrets/backup.env`, if present), `/etc/cron.daily/pg-backup` (nightly dump to R2), `/etc/cron.weekly/pg-restore-check` (restores the latest dump into a scratch database) | backup settings changed | none |
 
 **Today (2026-11-28)** `edge`, `keys`, `postgres` and `databases` are live (step 5 of the
