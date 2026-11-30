@@ -23,7 +23,7 @@ cp -r edge/status-pages/voronin "$WORK/status/x"
 HOST_DIR=$(pwd -W 2>/dev/null || pwd)
 WORK_DIR=$(cd "$WORK" && (pwd -W 2>/dev/null || pwd) )
 
-docker run -d --name "$RUN_ID" -p "127.0.0.1::80" -e SERVER_IP=127.0.0.1 -e DEFAULT_SITE=down.test \
+docker run -d --name "$RUN_ID" -p "127.0.0.1::80" -p "127.0.0.1::8083" -e SERVER_IP=127.0.0.1 -e DEFAULT_SITE=down.test \
   -v "$HOST_DIR/edge/Caddyfile:/etc/caddy/Caddyfile:ro" \
   -v "$HOST_DIR/tests/fixtures/status-sites:/etc/caddy/sites:ro" \
   -v "$WORK_DIR/status:/srv/status:ro" \
@@ -88,11 +88,20 @@ for host in down.test up.test handled.test; do
   check "$host: security.txt 200" test "$CODE" = 200
   check "$host: security.txt is text/plain" has "$HEADERS" "Content-Type: text/plain; charset=utf-8"
   check "$host: security.txt has the contact" has "$BODY" "Contact: mailto:security@voronin.app"
-  check "$host: security.txt lines start at column 0" has "$BODY" $'
-Expires: '
+  check "$host: security.txt lines start at column 0" has "$BODY" $'\nExpires: '
 done
 request GET handled.test
 check "handled.test: the rest still goes to the app" test "$CODE" = 500
+
+# A proxy error is logged with the request, but without its query string or Referer.
+curl -s -o "$WORK/body" -H "Host: bare.test" -H "Referer: https://bare.test/catalog?q=refsecret" \
+  -H "Cookie: sid=cookiesecret" "http://127.0.0.1:$(docker port "$RUN_ID" 8083/tcp | head -n 1 | sed 's/.*://')/catalog?q=urisecret"
+sleep 1
+LOGS=$(docker logs "$RUN_ID" 2>&1)
+check "the proxy error is logged" has "$LOGS" '"uri":"/catalog?'
+check "logs: no query string" lacks "$LOGS" "urisecret"
+check "logs: no Referer" lacks "$LOGS" "refsecret"
+check "logs: no cookie value" lacks "$LOGS" "cookiesecret"
 
 if [ "$FAILED" -ne 0 ]; then
   docker logs "$RUN_ID" 2>&1 | tail -20 >&2

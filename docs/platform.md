@@ -188,6 +188,12 @@ here; HTTP/3, compression and HSTS come from the edge Caddy and the sites. What 
   `(status)` snippet in `edge/Caddyfile`, so no project changes anything: `Contact:
   mailto:security@voronin.app` (a named Email Routing address). Its `Expires` must stay under
   a year ahead: `tests/test_deploy.py` fails a month before it passes; move it a year on.
+- **Edge logs without query strings** (2026-11-30): the edge Caddy writes no access log. A
+  request lands in its log only with an error or a reverse_proxy warning, and then the global
+  `log { format filter }` cuts the query string from `request>uri` (`/catalog?…`: search
+  terms, OAuth codes) and drops the Referer. Cookie and Authorization are REDACTED by Caddy
+  itself; the client IP stays, for abuse. Rotated at 3 × 10 MB. Apps' own access logs are
+  their job (homebrew's uvicorn log drops queries too). `tests/edge_status.sh` checks it.
 
 ### Valkey: queues, cache, locks, pub/sub
 

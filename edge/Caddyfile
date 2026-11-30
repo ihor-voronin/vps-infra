@@ -9,6 +9,16 @@
 	metrics {
 		per_host
 	}
+	# No access log (none is configured), but a proxy error logs the whole request. Its query
+	# string (search terms, OAuth codes) and Referer never reach the logs; Caddy already
+	# writes Cookie and Authorization as REDACTED. tests/edge_status.sh checks it.
+	log {
+		format filter {
+			wrap json
+			request>uri regexp "\?.*$" "?…"
+			request>headers>Referer delete
+		}
+	}
 }
 
 # Branded pages when the app can't answer (docs/platform.md § 3, «Status pages»). A site

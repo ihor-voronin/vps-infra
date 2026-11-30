@@ -18,6 +18,14 @@ http://handled.test {
 	}
 }
 
+# A server of its own (port 8083) with no `status` snippet: its proxy errors are logged at
+# error level with the request, which the edge's log filter must strip of the query string
+# and Referer. (On the edge's own server every site imports `status`, so a handled proxy
+# error is logged only at debug; the reverse_proxy handler's warnings still carry the request.)
+http://bare.test:8083 {
+	reverse_proxy 127.0.0.1:9
+}
+
 http://:8081 {
 	respond "the app's own error" 500
 }
