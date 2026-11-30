@@ -86,15 +86,26 @@ each project (dnd-sheet, …)
 - Three networks with different jobs. Caddy and the apps share `edge`, the apps and
   Postgres share `pg`, and the apps that use Valkey share `kv` with it. Caddy never sees
   the databases, and the databases never see the internet.
-- Each app compose sets `mem_limit`. The limits of every app, plus Postgres (512 MB), Valkey
-  (192 MB) and Caddy (128 MB), must stay under RAM minus ~300 MB for the OS and Docker
-  (2.4 GiB on the current box).
+- **Memory budget** (owner decision 2026-11-30). Every container sets `mem_limit`: it
+  stops one runaway project, not the box. The limits are ceilings for peaks, which rarely
+  come at once, so two rules instead of one:
+  1. **The limits** of every container (apps, Postgres 512 MB, Valkey 128 MB, Caddy
+     128 MB) add up to at most **RAM + half the swap**: 2468 + 1664 ≈ **4.1 GB** on the
+     current box (2.4 GiB RAM, 3.3 GB swap). If peaks do meet, the box slows down in
+     swap instead of killing containers.
+  2. **Real use** (`docker stats --no-stream`, summed, at a busy moment) stays under
+     **RAM minus ~300 MB** for the OS and Docker: about **2.1 GB**.
+
+  Before adding a project, check both with its `mem_limit` and its expected use. When
+  real use nears 2.1 GB, it's time for a bigger box. On 2026-11-30 the limits came to
+  2240 MB (dndsheet 768, id 704, pg 512, kv 128, edge 128) and real use to ~600 MB.
 
 ### Valkey: queues, cache, locks, pub/sub
 
 One Valkey (the open-source, BSD-licensed fork of Redis; every Redis client works) for
 every project, chosen on 2026-11-30 over Redis 8, Dragonfly, KeyDB and Garnet for the
-smallest footprint: a few MB idle, `maxmemory 96mb`, `mem_limit 192m`.
+smallest footprint: a few MB idle, `maxmemory 64mb`, `mem_limit 128m`. Raise both
+together (`mem_limit` ≈ 2 × `maxmemory`, for the AOF rewrite fork) when queues need it.
 
 - **Isolation like Postgres.** A project gets its own user (named after its slug) and its
   own numbered database: `valkey_db = N` in `projects/<slug>.toml`, 1–31, each number once
@@ -247,7 +258,8 @@ When a file changes (a new CI job), edit the existing ruleset to match.
 
 1. In the project: generate a deploy key (`ssh-keygen -t ed25519 -C <slug>-deploy -f
    deploy/secrets/ssh/deploy_ed25519`). Its `deploy/compose.yml` gives every service a
-   `mem_limit` and rotated logs (`logging: json-file`, `max-size: "10m"`, `max-file: "3"`):
+   `mem_limit` (within the [memory budget](#3-on-the-server)) and rotated logs
+   (`logging: json-file`, `max-size: "10m"`, `max-file: "3"`):
    Docker's default keeps a container's log unbounded until the container is recreated.
 2. Here, in a PR: `projects/<slug>.toml` (slug, domain, `database = true`, `valkey_db = N`
    if it needs queues or a cache, `deploy_key` = the public half). If it has a database or
