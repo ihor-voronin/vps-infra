@@ -31,15 +31,22 @@ if ! command -v docker >/dev/null 2>&1; then
 fi
 systemctl enable --now docker
 
-# 2 GB swap: the box has 2.4 GiB of RAM shared by every project (PDF rendering in
-# dnd-sheet peaks high).
-if ! swapon --show | grep -q '/swapfile'; then
-  fallocate -l 2G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=2048
+# 4 GB swap file (plus the provider's 1.3 GB swap partition): the box has 2.4 GiB of RAM
+# shared by every project, and the memory budget counts half the swap (docs/platform.md § 3).
+# A file of another size is replaced; swapoff first moves its pages back into RAM.
+SWAP_MB=4096
+if [ ! -f /swapfile ] || [ "$(stat -c %s /swapfile)" -ne $((SWAP_MB * 1024 * 1024)) ]; then
+  swapoff /swapfile 2>/dev/null || true
+  rm -f /swapfile
+  fallocate -l "${SWAP_MB}M" /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count="$SWAP_MB"
   chmod 600 /swapfile
   mkswap /swapfile
-  swapon /swapfile
 fi
+swapon --show | grep -q '/swapfile' || swapon /swapfile
 grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >>/etc/fstab
+# Swap only under real memory pressure: apps stay in RAM while there is any.
+echo 'vm.swappiness = 10' >/etc/sysctl.d/90-swap.conf
+sysctl -q -p /etc/sysctl.d/90-swap.conf
 
 # Valkey forks to rewrite its AOF; without overcommit the fork can fail under memory pressure.
 echo 'vm.overcommit_memory = 1' >/etc/sysctl.d/90-valkey.conf

@@ -90,8 +90,9 @@ each project (dnd-sheet, …)
   stops one runaway project, not the box. The limits are ceilings for peaks, which rarely
   come at once, so two rules instead of one:
   1. **The limits** of every container (apps, Postgres 512 MB, Valkey 128 MB, Caddy
-     128 MB) add up to at most **RAM + half the swap**: 2468 + 1664 ≈ **4.1 GB** on the
-     current box (2.4 GiB RAM, 3.3 GB swap). If peaks do meet, the box slows down in
+     128 MB) add up to at most **RAM + half the swap**: 2468 + 2688 ≈ **5.1 GB** on the
+     current box (2.4 GiB RAM, 5.3 GB swap: the provider's 1.3 GB partition and a 4 GB
+     file, `vm.swappiness = 10`; owner decision 2026-11-30, was 3.3 GB and 4.1 GB). If peaks do meet, the box slows down in
      swap instead of killing containers.
   2. **Real use** (`docker stats --no-stream`, summed, at a busy moment) stays under
      **RAM minus ~300 MB** for the OS and Docker: about **2.1 GB**.
@@ -105,8 +106,9 @@ each project (dnd-sheet, …)
   adds 896 MB of limits in its stage 2 (Grafana 320m: at 256m it kept re-reading its
   binary from disk), 2880 MB in all. home.voronin.app adds 256 MB (expected ~90–120 MB
   idle, ~180 MB peak): 3136 MB in all. stats' stages 3–4 (Umami 320m, GlitchTip 384m)
-  bring stats to 1600 MB and all limits to ~4.1 GB: **the ceiling**. The next project needs
-  room first (dnd-sheet's planned 384m frees 128 MB) or a bigger box. Real use with stats
+  bring stats to 1600 MB and all limits to ~4.1 GB of the ~5.1 GB ceiling: room for about
+  1 GB more (homebrew, lol). Swap is a safety net, not speed: rule 2 (real use) is what a
+  bigger box is for. Real use with stats
   stage 3 live: ~910 MB of ~2.1 GB.
 - **Connections.** `max_connections = 40` for all projects (3 reserved for the superuser).
   Every app role has CONNECTION LIMIT 10, every owner role 5, unless its project sets
