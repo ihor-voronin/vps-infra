@@ -15,6 +15,8 @@ itself and everything the projects share. Each project owns only its app.
 | the project list (`projects/*.toml`) | `.github/workflows/deploy.yml` → `deploy-app.yml@v1` from here |
 | the shared app deploy (`scripts/deploy_app.py`, `.github/workflows/deploy-app.yml`) | |
 
+Mail for voronin.app (Cloudflare Email Routing in, Resend out, DMARC): **[docs/email.md](docs/email.md)**.
+
 The full plan, with the reasons, the secrets model, adding and removing projects and the move
 of dnd-sheet: **[docs/platform.md](docs/platform.md)**. How migrations run and how dnd-sheet and other
 projects deploy, step by step: **[docs/deploys.md](docs/deploys.md)**. The database side (schema,
