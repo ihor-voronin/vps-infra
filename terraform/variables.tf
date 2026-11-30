@@ -38,3 +38,25 @@ variable "projects" {
     domain = string
   }))
 }
+
+variable "mail_forward_to" {
+  description = "The owner's mailbox that mail for the zone is forwarded to (only in the encrypted tfvars: this repository is public)."
+  type        = string
+  sensitive   = true
+}
+
+variable "dmarc_rua" {
+  description = "Where DMARC aggregate reports go (mailto: URIs, the Cloudflare DMARC Management address). Empty: no DMARC record yet."
+  type        = string
+  default     = ""
+}
+
+variable "dmarc_policy" {
+  description = "The DMARC policy: none while watching the reports, then reject."
+  type        = string
+  default     = "none"
+  validation {
+    condition     = contains(["none", "quarantine", "reject"], var.dmarc_policy)
+    error_message = "dmarc_policy must be none, quarantine or reject."
+  }
+}

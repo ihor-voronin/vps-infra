@@ -129,6 +129,22 @@ each project (dnd-sheet, …)
     172.30.0.1:9100, the gateway of the project's bridge `br-stats` (172.30.0.0/24);
     only that bridge may reach it.
 
+### Mail for voronin.app
+
+No mail server on the VPS (owner decision 2026-11-30). `terraform/email.tf`:
+
+- **Receiving:** Cloudflare Email Routing (its MX and SPF records) forwards `ivoronin@`,
+  `postmaster@`, `admin@` and, through the catch-all, every other address to the owner's
+  mailbox. That address is only in the encrypted `terraform.tfvars` (`mail_forward_to`).
+  Cloudflare sends it a verification mail once; forwarding starts after the owner clicks it.
+- **DMARC:** `_dmarc` with `p=none` and the reports going to Cloudflare DMARC Management
+  (`dmarc_rua`), for 2–4 weeks; then `dmarc_policy = "reject"`.
+- **Sending** as @voronin.app (an SMTP relay: its SPF include and DKIM) and a separate
+  subdomain for the projects' mail (notify.voronin.app) come once the owner picks the relay.
+  The relay account, its API keys and Gmail's «Send mail as» are the owner's to set up.
+- The Cloudflare token needs, besides DNS: Zone → Email Routing Rules: Edit, and
+  Account → Email Routing Addresses: Edit.
+
 ### Status pages: when the app can't answer
 
 When the edge Caddy has nothing to proxy to (the container is restarting, down or too
