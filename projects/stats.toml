@@ -1,0 +1,14 @@
+# stats.voronin.app (the owner's panel: metrics now; Umami and GlitchTip later):
+# https://github.com/ihor-voronin/voronin.app.stats
+slug = "stats"
+domain = "stats.voronin.app"
+# A database and two roles on the shared PostgreSQL (stats, stats_app); passwords in
+# secrets/projects/stats.env (scripts/new_project_secrets.py).
+database = true
+# stats_app is also a member of pg_monitor, for postgres_exporter: it reads the statistics of
+# every database (sizes, connections, pg_stat_statements), never their data
+# (docs/platform.md § 3).
+pg_monitor = true
+# The public half of the project's own deploy key; the private half is voronin.app.stats'
+# deploy/secrets/ssh/deploy_ed25519 (git-crypt).
+deploy_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKCCV7DBzBsvbNN51zPrZj4cMV2ZH2cGd5Xr0nKn6wcQ stats-deploy-2026-11"
