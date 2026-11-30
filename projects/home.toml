@@ -1,0 +1,11 @@
+# home.voronin.app («Дім»: the household's power, outages and alerts):
+# https://github.com/ihor-voronin/voronin.app.home (private)
+slug = "home"
+domain = "home.voronin.app"
+# A database and two roles on the shared PostgreSQL (home, home_app); passwords in
+# secrets/projects/home.env (scripts/new_project_secrets.py). Its status pages are the
+# brand's pages/home (the folder matches the slug).
+database = true
+# The public half of the project's own deploy key; the private half is voronin.app.home's
+# deploy/secrets/ssh/deploy_ed25519 (git-crypt).
+deploy_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPY0CUmWEspBjIgkzznFk6ysAmKFpn8U0weZahIfTivX home-deploy-2026-11"
