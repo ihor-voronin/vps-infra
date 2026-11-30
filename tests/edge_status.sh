@@ -53,7 +53,9 @@ check() { # label condition…
     FAILED=1
   fi
 }
-has() { printf '%s' "$1" | grep -qF -- "$2"; }
+# A substring test without a pipe: `printf | grep -q` under pipefail fails at random when
+# grep exits before printf has written a 40 KB page (SIGPIPE).
+has() { [[ "$1" == *"$2"* ]]; }
 lacks() { ! has "$@"; }
 
 request GET down.test
