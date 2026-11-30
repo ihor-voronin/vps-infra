@@ -106,7 +106,8 @@ each project (dnd-sheet, …)
   adds 896 MB of limits in its stage 2 (Grafana 320m: at 256m it kept re-reading its
   binary from disk), 2880 MB in all. home.voronin.app adds 768 MB: home-app 256m and
   home-dtek 512m (it opens headless Chromium for a few seconds at most every 5 minutes;
-  ~60 MB idle, ~300 MB peak). stats dropped Umami and GlitchTip for GA4 and Sentry EU
+  ~90 MB idle; peaks of 224–462 MB over 10 containers, 0 OOM kills, so it stays at 512m,
+  measured 2026-11-30). stats dropped Umami and GlitchTip for GA4 and Sentry EU
   (2026-11-30): 1008 MB (Grafana 384m, VictoriaMetrics 256m, cAdvisor 160m, the rest small),
   ~520 MB real. homebrew.voronin.app gets 128m (measured: ~66 MiB warm, 87 MiB cgroup peak
   while drawing cards). All limits: **~3.9 GB** of the ~5.1 GB ceiling (dndsheet 512, id 704,
