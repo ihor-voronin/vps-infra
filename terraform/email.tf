@@ -8,7 +8,8 @@
 
 locals {
   # Named addresses; anything else is caught by the catch-all below.
-  mail_addresses = toset(["ivoronin", "postmaster", "admin"])
+  # security@ is the Contact of every site's security.txt (edge/Caddyfile) and the CAA iodef.
+  mail_addresses = toset(["ivoronin", "postmaster", "admin", "security"])
 }
 
 # Turns Email Routing on and adds its MX records and SPF (include:_spf.mx.cloudflare.net).

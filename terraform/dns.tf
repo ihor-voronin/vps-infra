@@ -29,3 +29,29 @@ moved {
   from = cloudflare_dns_record.site
   to   = cloudflare_dns_record.project["dndsheet"]
 }
+
+# CAA: only Let's Encrypt may issue certificates for the zone and its subdomains: the edge Caddy's
+# only ACME issuer (all live certificates are Let's Encrypt; no ACME email is set, so Caddy's
+# ZeroSSL fallback is off). Any other CA must refuse. iodef: where a CA may report a refused
+# request. Cloudflare adds the CAs of its own Universal SSL certificate by itself.
+locals {
+  caa_records = {
+    issue = "letsencrypt.org"
+    iodef = "mailto:security@${var.cloudflare_zone}"
+  }
+}
+
+resource "cloudflare_dns_record" "caa" {
+  for_each = local.caa_records
+
+  zone_id = data.cloudflare_zone.zone.id
+  name    = var.cloudflare_zone
+  type    = "CAA"
+  ttl     = 1
+  data = {
+    flags = 0
+    tag   = each.key
+    value = each.value
+  }
+  comment = "CAA: managed by Terraform (vps-infra)"
+}
