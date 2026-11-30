@@ -18,14 +18,20 @@
 \else
 \set pg_monitor off
 \endif
+-- The owner role's connection limit: 5, unless the project needs more (an app that migrates
+-- itself and runs as the owner; projects/<slug>.toml `owner_connection_limit`).
+\if :{?owner_conn_limit}
+\else
+\set owner_conn_limit 5
+\endif
 
 SELECT format('CREATE ROLE %I LOGIN', :'project')
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'project') \gexec
 SELECT format('CREATE ROLE %I LOGIN', :'app')
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'app') \gexec
 
-SELECT format('ALTER ROLE %I NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION CONNECTION LIMIT 5 PASSWORD %L',
-              :'project', :'owner_password') \gexec
+SELECT format('ALTER ROLE %I NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION CONNECTION LIMIT %s PASSWORD %L',
+              :'project', :'owner_conn_limit'::int, :'owner_password') \gexec
 SELECT format('ALTER ROLE %I NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION CONNECTION LIMIT 10 PASSWORD %L',
               :'app', :'app_password') \gexec
 SELECT format('ALTER ROLE %I SET statement_timeout = %L', :'app', '30s') \gexec

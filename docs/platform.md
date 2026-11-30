@@ -104,9 +104,15 @@ each project (dnd-sheet, …)
   384m after a week of prod numbers (dnd-sheet's plan). stats.voronin.app (monitoring)
   adds 896 MB of limits in its stage 2 (Grafana 320m: at 256m it kept re-reading its
   binary from disk), 2880 MB in all. home.voronin.app adds 256 MB (expected ~90–120 MB
-  idle, ~180 MB peak): 3136 MB in all. stats' full stack later, with Umami and GlitchTip,
-  adds ~752 MB more: about 3.9 GB, close to the 4.1 GB ceiling. Real use with stats stage
-  2 live: ~890 MB.
+  idle, ~180 MB peak): 3136 MB in all. stats' stages 3–4 (Umami 320m, GlitchTip 384m)
+  bring stats to 1600 MB and all limits to ~4.1 GB: **the ceiling**. The next project needs
+  room first (dnd-sheet's planned 384m frees 128 MB) or a bigger box. Real use with stats
+  stage 3 live: ~910 MB of ~2.1 GB.
+- **Connections.** `max_connections = 40` for all projects (3 reserved for the superuser).
+  Every app role has CONNECTION LIMIT 10, every owner role 5, unless its project sets
+  `owner_connection_limit` (1–20) because its app runs as the owner: stats has 15
+  (Umami and GlitchTip migrate their own schemas). The sum of the limits is above 40 on
+  purpose; real use is ~10–26. `max_locks_per_transaction = 512` for GlitchTip's partitions.
 - **Monitoring** (stats.voronin.app, from 2026-11-30). What the platform gives it:
   - `pg_monitor = true` in `projects/stats.toml`: `stats_app` is a member of `pg_monitor`
     and reads the statistics of every database (sizes, connections, `pg_stat_statements`
