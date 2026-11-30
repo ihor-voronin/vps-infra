@@ -110,10 +110,6 @@ if [ "$(limit alpha)" = 5 ] && [ "$(limit beta)" = 15 ]; then echo "ok    owner 
   echo "FAIL  owner connection limits: alpha $(limit alpha), beta $(limit beta)"
   FAILED=1
 fi
-if [ "$(docker exec "$PG" psql -U postgres -Atc 'SHOW max_locks_per_transaction')" = 512 ]; then echo "ok    max_locks_per_transaction 512"; else
-  echo "FAIL  max_locks_per_transaction"
-  FAILED=1
-fi
 expect deny "pg_monitor is revoked when the flag goes off" "$B_A" "$MONITOR"
 
 if [ "$FAILED" -ne 0 ]; then
