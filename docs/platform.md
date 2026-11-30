@@ -140,9 +140,14 @@ No mail server on the VPS (owner decision 2026-11-30). `terraform/email.tf`:
   Cloudflare sends it a verification mail once; forwarding starts after the owner clicks it.
 - **DMARC:** `_dmarc` with `p=none` and the reports going to Cloudflare DMARC Management
   (`dmarc_rua`), for 2–4 weeks; then `dmarc_policy = "reject"`.
-- **Sending** as @voronin.app (an SMTP relay: its SPF include and DKIM) and a separate
-  subdomain for the projects' mail (notify.voronin.app) come once the owner picks the relay.
-  The relay account, its API keys and Gmail's «Send mail as» are the owner's to set up.
+- **Sending:** Resend (eu-west-1). For voronin.app and notify.voronin.app: DKIM
+  `resend._domainkey.<domain>` and the CNAMEs `rsend.<domain>` and `send.<domain>` (the
+  Custom Return-Path), DNS only. The apex SPF stays Cloudflare's: the bounce domain is
+  send.<domain>, so DMARC passes on relaxed SPF and on DKIM. The owner's own mail goes out
+  through Gmail «Send mail as» (smtp.resend.com, user `resend`, an API key limited to
+  voronin.app); projects send from notify.voronin.app, so their volume never touches the
+  owner's reputation. Resend's receiving records are not added: mail comes in through Email
+  Routing. The Resend account and API keys are the owner's.
 - The Cloudflare token needs, besides DNS: Zone → Email Routing Rules: Edit, and
   Account → Email Routing Addresses: Edit.
 

@@ -70,3 +70,33 @@ resource "cloudflare_dns_record" "dmarc" {
   ttl     = 1
   comment = "DMARC: managed by Terraform (vps-infra)"
 }
+
+# Sending through Resend (owner decision 2026-11-30, region eu-west-1): DKIM signs as the domain,
+# and the bounce address is on send.<domain> (Custom Return-Path), so DMARC passes on both SPF
+# (relaxed) and DKIM. voronin.app is the owner's own mail (Gmail «Send mail as» over
+# smtp.resend.com); notify.voronin.app is for the projects' mail, so their volume never touches
+# the owner's reputation. No Resend receiving records: mail comes in through Email Routing above.
+locals {
+  resend_records = merge([
+    for domain, dkim in {
+      (var.cloudflare_zone)           = "p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCfNRYuUMn8xfufKIWRUlR08Z8hqhBSVaXu7RQchRNA36/XZvbhbzMteXNWtkmyoORWpYJCafmyFSiMoQIYEDP0lWqWPWGnbjnLOmC1iUec9NLex+nkfqmNV6kXFSPccM8i5fGfaJ/sxIPo29PW7PDwh7uzdKUflfy1Kvgu+5kScQIDAQAB"
+      "notify.${var.cloudflare_zone}" = "p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQC1s6ChqaUkL7W7Yqt4KLky1M7ITimyRdVHS5t99FpGlaKTV8PTm+nC3G8F2WB7r/csvbV18GlVLxdzGysAcE24ICJpTtPP/h5Y9kCxRKZYKj7ZrAYTamlsLHkOeLIC3pmQdPffUYJyRxSTwJdmqDi0JO/TQyWZld+LUNaU2kEYvQIDAQAB"
+      } : {
+      "${domain} dkim"  = { name = "resend._domainkey.${domain}", type = "TXT", content = "\"${dkim}\"" }
+      "${domain} rsend" = { name = "rsend.${domain}", type = "CNAME", content = "rsend-euw1.forge.rmta.net" }
+      "${domain} send"  = { name = "send.${domain}", type = "CNAME", content = "send.forge.rmta.net" }
+    }
+  ]...)
+}
+
+resource "cloudflare_dns_record" "resend" {
+  for_each = local.resend_records
+
+  zone_id = data.cloudflare_zone.zone.id
+  name    = each.value.name
+  type    = each.value.type
+  content = each.value.content
+  proxied = false
+  ttl     = 1
+  comment = "Resend (sending): managed by Terraform (vps-infra)"
+}
