@@ -506,6 +506,7 @@ button.vo-avatar { padding: 0; border: 0; cursor: pointer; }
 .vo-span-off { background: var(--bg); box-shadow: inset 0 0 0 1px var(--field-line); }
 .vo-span-plan { background: repeating-linear-gradient(135deg, var(--warn) 0 2px, transparent 2px 6px); box-shadow: inset 0 0 0 1px var(--warn); }
 .vo-span-alert { background: var(--danger); }
+.vo-span-alert-yellow { background: color-mix(in srgb, var(--danger) 40%, transparent); box-shadow: inset 0 0 0 1px var(--danger); }
 .vo-timeline-axis { display: grid; grid-template-columns: 80px 1fr; gap: var(--space-3); }
 .vo-timeline-axis ol { display: flex; justify-content: space-between; margin: 0; padding: 0; list-style: none; font: 400 11px/14px var(--font-mono); color: var(--ink-muted); }
 .vo-timeline-today .vo-timeline-track::after { content: ""; position: absolute; top: -2px; bottom: -2px; width: 2px; left: calc(var(--now) / 24 * 100% - 1px);
