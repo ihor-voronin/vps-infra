@@ -1,0 +1,11 @@
+# lol.voronin.app (League of Legends ARAM stats and its Riot collector):
+# https://github.com/ihor-voronin/voronin.app.lol (private)
+slug = "lol"
+domain = "lol.voronin.app"
+# A database and two roles on the shared PostgreSQL (lol, lol_app); passwords in
+# secrets/projects/lol.env (scripts/new_project_secrets.py). Its status pages are the
+# brand's pages/lol (the folder matches the slug).
+database = true
+# The public half of the project's own deploy key; the private half is voronin.app.lol's
+# deploy/secrets/ssh/deploy_ed25519 (git-crypt).
+deploy_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOjYPZCpxI+xpV+2soQ5YpKmC3hS3v0WpRRTUj22tUr4 lol-deploy-2026-12"
