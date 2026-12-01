@@ -114,7 +114,9 @@ each project (dnd-sheet, …)
   search (pymorphy3, in the app rather than a Postgres ispell dictionary at ~75 MB per
   connection) brings idle to ~80 MiB and the worst case it tested to ~107 MiB. All limits:
   **~3.9 GB** of the ~5.1 GB ceiling (dndsheet 512, id 704, pg 512, kv 128, edge 128, home 768,
-  stats 1008, homebrew 160); lol (256m) would make ~4.2 GB. Swap is a safety net, not speed: rule 2 (real use) is what a bigger box is for.
+  stats 1008, homebrew 160). lol.voronin.app adds 256m (one container, web + Riot collector;
+  measured ~71 MiB idle, 75 MiB peak with a static refresh and page load): **~4.2 GB** in all;
+  real use ~1.2 GB before it (2026-12-01). Swap is a safety net, not speed: rule 2 (real use) is what a bigger box is for.
 - **Connections.** `max_connections = 40` for all projects (3 reserved for the superuser).
   Every app role has CONNECTION LIMIT 10, every owner role 5, unless its project sets
   `owner_connection_limit` (1–20) because its app runs as the owner (no project does since
